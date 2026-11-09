@@ -1,0 +1,1 @@
+Download NOAA Storm Events **details** CSVs for 2021–2025 from https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/ and place them here. Do not commit large datasets to GitHub. The scripts exclude incomplete 2026 and non-state territories.

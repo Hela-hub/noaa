@@ -1,0 +1,57 @@
+# NOAA Storm Events — EDA and two-part model prototype
+
+A reproducible student project based on NOAA Storm Events **details** data for the 50 US states, 2021–2025. It follows the Part I research question: can property damage of a newly reported event be predicted from state, event type and season/month?
+
+## Open in VS Code
+
+1. Download and unzip this repository, then open the folder in **VS Code** (`File > Open Folder`).
+2. In the integrated terminal:
+
+   ```bash
+   python -m venv .venv
+   # Windows PowerShell: .venv\Scripts\Activate.ps1
+   # macOS/Linux: source .venv/bin/activate
+   python -m pip install -e '.[dev]'
+   ```
+3. Put the five `StormEvents_details*.csv` files for 2021–2025 into `data/` (see `data/README.md`).
+4. Run:
+
+   ```bash
+   python eda.py --data data --out outputs
+   python train.py --data data
+   streamlit run app.py
+   pytest -q
+   ```
+
+The four EDA charts and six CSV summaries appear in `outputs/`. The Streamlit app visualizes those charts. The `train.py` model is **exploratory**, not validated for deployment.
+
+## Two-part model
+
+1. Logistic regression estimates the probability that **observed** property damage is positive.
+2. Ridge on `log1p(positive damage)` estimates a typical positive amount.
+
+The product of probability and back-transformed log prediction is an **illustrative score**, **not a calibrated expected dollar loss**. An actuarial expected loss would require a conditional mean model or a justified retransformation correction and validation. Missing damage is excluded from fitting, never converted to zero. Missingness may be non-random.
+
+## Modelling and leakage cautions
+
+- The example holdout splits by `(YEAR, EPISODE_ID)` to avoid splitting the same episode between train and test; a **temporal holdout** is still needed for future deployment claims.
+- Hyperparameters are not tuned on the holdout. For model selection, introduce grouped cross-validation inside training and preserve an untouched final test.
+- Only `STATE`, `EVENT_TYPE`, `MONTH` are used; fatalities, realized damage, narratives and other post-event information are excluded.
+- The application intentionally does **not** show unvalidated damage predictions.
+- `EPISODE_ID` is used for splitting, not as a predictor.
+- The project does not redistribute NOAA CSVs; source: https://www.ncei.noaa.gov/access/storm-events-database
+
+## GitHub
+
+Create an empty repository on GitHub and run in the VS Code terminal:
+
+```bash
+git init
+git add .
+git commit -m "Initial NOAA EDA and two-part model prototype"
+git branch -M main
+git remote add origin https://github.com/YOUR_USERNAME/YOUR_REPO.git
+git push -u origin main
+```
+
+GitHub Actions runs tests on pushes. Never commit raw data, passwords or API keys. Verify `git status` before pushing.
