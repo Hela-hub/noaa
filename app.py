@@ -6,11 +6,13 @@ Run:
 """
 
 from pathlib import Path
-import calendar
 import html
 
 import pandas as pd
 import streamlit as st
+
+from storm_map import render_storm_map
+from storm_simulator import render_storm_simulator
 
 
 # ============================================================
@@ -19,7 +21,6 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "outputs"
-MODEL_PATH = ROOT / "models" / "part1_logistic.joblib"
 
 TEAL = "#0F9D92"
 
@@ -106,7 +107,7 @@ div[data-testid="stDataFrame"] {
 }
 
 .hero .headline {
-    font-size: clamp(2rem,3vw,2.9rem);
+    font-size: clamp(2rem, 3vw, 2.9rem);
     font-weight: 800;
     letter-spacing: -.045em;
     margin: 9px 0;
@@ -160,8 +161,14 @@ def read_output(relative):
 
     try:
         return pd.read_csv(path)
-    except (OSError, ValueError, pd.errors.ParserError) as exc:
-        st.warning(f"Could not read {relative}: {exc}")
+    except (
+        OSError,
+        ValueError,
+        pd.errors.ParserError,
+    ) as exc:
+        st.warning(
+            f"Could not read {relative}: {exc}"
+        )
         return None
 
 
@@ -171,6 +178,7 @@ def section(kicker, heading, description=None):
         f'{html.escape(kicker)}</div>',
         unsafe_allow_html=True,
     )
+
     st.subheader(heading)
 
     if description:
@@ -189,7 +197,9 @@ def image_small(relative, caption, ratio=(1, 5, 1)):
     path = OUT / relative
 
     if not path.is_file():
-        st.info(f"Chart not available: {relative}")
+        st.info(
+            f"Chart not available: {relative}"
+        )
         return
 
     _, middle, _ = st.columns(ratio)
@@ -206,7 +216,9 @@ def table_expander(relative, title):
     df = read_output(relative)
 
     if df is None:
-        st.caption(f"Not available: {relative}")
+        st.caption(
+            f"Not available: {relative}"
+        )
     else:
         with st.expander(title):
             st.dataframe(
@@ -234,7 +246,10 @@ def metric(label, value, fmt=".3f", suffix=""):
     if value is None:
         st.metric(label, "—")
     else:
-        st.metric(label, f"{value:{fmt}}{suffix}")
+        st.metric(
+            label,
+            f"{value:{fmt}}{suffix}",
+        )
 
 
 # ============================================================
@@ -258,15 +273,20 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 st.caption(
-    "NOAA Storm Events Database · Nominal USD · "
-    "Missing property damage is not zero"
+    "NOAA Storm Events Database · Nominal USD"
 )
 
-eda, part1, part2, prediction = st.tabs([
+
+# ============================================================
+# TABS
+# ============================================================
+
+eda, explorer, part1, part2, simulator = st.tabs([
     "◈  EDA Overview",
+    "◉  Storm Explorer",
     "◎  Damage Probability",
     "▥  Damage Severity",
-    "↗  Prediction Studio",
+    "↗  Storm Impact Simulator",
 ])
 
 
@@ -293,7 +313,10 @@ with eda:
     with c:
         st.metric("Target", "Property damage")
 
-    section("Trends", "Storm activity over time")
+    section(
+        "Trends",
+        "Storm activity over time",
+    )
 
     image_small(
         "01_years.png",
@@ -311,9 +334,14 @@ with eda:
         path = OUT / "02_distribution_types.png"
 
         if path.exists():
-            st.image(str(path), width="stretch")
+            st.image(
+                str(path),
+                width="stretch",
+            )
         else:
-            st.info("Run eda.py to create distribution charts.")
+            st.info(
+                "Run eda.py to create distribution charts."
+            )
 
     with right:
         section(
@@ -324,9 +352,14 @@ with eda:
         path = OUT / "03_seasonality.png"
 
         if path.exists():
-            st.image(str(path), width="stretch")
+            st.image(
+                str(path),
+                width="stretch",
+            )
         else:
-            st.info("Run eda.py to create seasonality charts.")
+            st.info(
+                "Run eda.py to create seasonality charts."
+            )
 
     section(
         "Data quality",
@@ -362,7 +395,9 @@ with eda:
             "Run eda.py to create state_summary.csv."
         )
 
-    with st.expander("Explore additional EDA tables"):
+    with st.expander(
+        "Explore additional EDA tables"
+    ):
 
         files = [
             "year_summary.csv",
@@ -376,6 +411,7 @@ with eda:
 
             if df is not None:
                 st.markdown(f"**{filename}**")
+
                 st.dataframe(
                     df,
                     width="stretch",
@@ -384,13 +420,29 @@ with eda:
 
 
 # ============================================================
-# TAB 2 — DAMAGE PROBABILITY
+# TAB 2 — INTERACTIVE STORM EXPLORER
+# ============================================================
+
+with explorer:
+
+    section(
+        "02 / Geospatial exploration",
+        "Storm Explorer",
+        "Explore the location and timing of reported "
+        "storm events across the United States.",
+    )
+
+    render_storm_map(ROOT)
+
+
+# ============================================================
+# TAB 3 — DAMAGE PROBABILITY
 # ============================================================
 
 with part1:
 
     section(
-        "02 / Classification",
+        "03 / Classification",
         "Will recorded property damage be positive?",
         "Logistic regression with STATE, EVENT_TYPE and MONTH.",
     )
@@ -417,7 +469,9 @@ with part1:
     with col1:
         with st.container(border=True):
 
-            st.markdown("#### Temporal holdout · 2025")
+            st.markdown(
+                "#### Temporal holdout · 2025"
+            )
 
             st.markdown(
                 "**Train:** observed outcomes from 2021–2024. "
@@ -486,7 +540,11 @@ with part1:
 
         if "sample" in metrics.columns:
 
-            samples = metrics["sample"].astype(str).tolist()
+            samples = (
+                metrics["sample"]
+                .astype(str)
+                .tolist()
+            )
 
             default = (
                 samples.index("temporal_2025")
@@ -501,7 +559,9 @@ with part1:
             )
 
             row = metrics.loc[
-                metrics["sample"].astype(str).eq(chosen)
+                metrics["sample"]
+                .astype(str)
+                .eq(chosen)
             ].iloc[0]
 
         else:
@@ -519,20 +579,31 @@ with part1:
         with c2:
             metric(
                 "Brier score ↓",
-                number(row, "brier", "brier_score"),
+                number(
+                    row,
+                    "brier",
+                    "brier_score",
+                ),
                 ".4f",
             )
 
         with c3:
             metric(
                 "Average precision ↑",
-                number(row, "average_precision"),
+                number(
+                    row,
+                    "average_precision",
+                ),
             )
 
         with c4:
             metric(
                 "Test observations",
-                number(row, "n", "n_test"),
+                number(
+                    row,
+                    "n",
+                    "n_test",
+                ),
                 ",.0f",
             )
 
@@ -541,21 +612,30 @@ with part1:
         with c1:
             metric(
                 "Precision @ 0.5",
-                number(row, "precision_at_0_5"),
+                number(
+                    row,
+                    "precision_at_0_5",
+                ),
                 ".1%",
             )
 
         with c2:
             metric(
                 "Recall @ 0.5",
-                number(row, "recall_at_0_5"),
+                number(
+                    row,
+                    "recall_at_0_5",
+                ),
                 ".1%",
             )
 
         with c3:
             metric(
                 "Observed positive rate",
-                number(row, "positive_rate"),
+                number(
+                    row,
+                    "positive_rate",
+                ),
                 ".1%",
             )
 
@@ -573,10 +653,18 @@ with part1:
 
         counts = [
             number(row, name)
-            for name in ["tn", "fp", "fn", "tp"]
+            for name in [
+                "tn",
+                "fp",
+                "fn",
+                "tp",
+            ]
         ]
 
-        if all(value is not None for value in counts):
+        if all(
+            value is not None
+            for value in counts
+        ):
 
             tn, fp, fn, tp = map(int, counts)
 
@@ -595,7 +683,9 @@ with part1:
                 ],
             )
 
-            _, center, _ = st.columns([1, 2.4, 1])
+            _, center, _ = st.columns(
+                [1, 2.4, 1]
+            )
 
             with center:
                 st.dataframe(
@@ -623,11 +713,13 @@ with part1:
         note(
             "Good discrimination does not guarantee "
             "calibrated probabilities. Compare the predicted "
-            "probability with the observed positive-damage rate, "
-            "not just ROC AUC."
+            "probability with the observed positive-damage "
+            "rate, not just ROC AUC."
         )
 
-        with st.expander("All classification metrics"):
+        with st.expander(
+            "All classification metrics"
+        ):
             st.dataframe(
                 metrics,
                 width="stretch",
@@ -641,10 +733,11 @@ with part1:
 
     st.markdown(
         "**Current approach:** If `DAMAGE_PROPERTY` is "
-        "missing, the binary outcome is unknown. We "
-        "**exclude that row from supervised training and scoring**; "
-        "we never label it as zero. This makes the reported "
-        "metrics conditional on observed outcomes."
+        "missing, the binary outcome is unknown. "
+        "We **exclude that row from supervised training "
+        "and scoring**; we never label it as zero. "
+        "This makes the reported metrics conditional "
+        "on observed outcomes."
     )
 
     st.markdown(
@@ -654,28 +747,6 @@ with part1:
         "predictors, fitted probabilities can be biased for "
         "the full population of reported events."
     )
-
-    with st.expander(
-        "Planned missing-data analysis · methodological roadmap",
-        expanded=False,
-    ):
-
-        st.markdown("""
-1. **Audit completeness:** Compare missing rates by state,
-   event type and year; verify what blank damage fields mean.
-
-2. **Model observability:** Fit a separate classifier for
-   whether damage is recorded, using predictors available
-   at reporting time.
-
-3. **Sensitivity checks:** Compare high- and low-completeness
-   groups. Consider inverse-probability weighting only if
-   its missing-data assumptions are defensible.
-
-4. **Report uncertainty:** Missing-not-at-random (MNAR)
-   cannot be ruled out. Complete-case results should not
-   be presented as unbiased population probabilities.
-""")
 
     for path, title in [
         (
@@ -695,13 +766,13 @@ with part1:
 
 
 # ============================================================
-# TAB 3 — DAMAGE SEVERITY
+# TAB 4 — DAMAGE SEVERITY
 # ============================================================
 
 with part2:
 
     section(
-        "03 / Regression",
+        "04 / Regression",
         "How large is the damage when it is positive?",
         "Severity models use only observed records "
         "with property damage > 0.",
@@ -717,32 +788,32 @@ with part2:
 
     st.write(
         "Part 1 estimates the probability of positive damage. "
-        "Part 2 models damage severity conditional on positive "
-        "observed damage. The current Ridge/Lasso predictions "
-        "are not yet validated estimates of the arithmetic "
-        "conditional mean."
+        "Part 2 investigates severity conditional on positive "
+        "damage. The current Ridge/Lasso inverse-transformed "
+        "predictions are not yet validated estimates of "
+        "the arithmetic conditional mean."
     )
 
-    # --------------------------------------------------------
-    # COLLAPSIBLE MODEL EXPLANATION
-    # --------------------------------------------------------
-
     with st.expander(
-        "How are Ridge and Lasso built? "
-        "· Equations and alpha explained",
+        "How are Ridge and Lasso built? ",
         expanded=False,
     ):
 
-        st.markdown("### 1. Training data and predictors")
-
-        st.write(
-            "Use records with observed positive property damage "
-            "from 2021–2024 for training. Reserve 2025 positive-"
-            "damage records for final testing. STATE, EVENT_TYPE "
-            "and MONTH are represented using one-hot indicators."
+        st.markdown(
+            "### 1. Training data and predictors"
         )
 
-        st.markdown("### 2. Transform the target")
+        st.write(
+            "Use records with observed positive property "
+            "damage from 2021–2024 for training. Reserve "
+            "2025 positive-damage records for final testing. "
+            "STATE, EVENT_TYPE and MONTH are represented "
+            "using one-hot indicator variables."
+        )
+
+        st.markdown(
+            "### 2. Transform the target"
+        )
 
         st.latex(
             r"z_i=\log(1+y_i),\qquad y_i>0"
@@ -754,7 +825,9 @@ with part2:
             "of exceptionally large losses on model fitting."
         )
 
-        st.markdown("### 3. Fit a linear prediction equation")
+        st.markdown(
+            "### 3. Fit a linear prediction equation"
+        )
 
         st.latex(
             r"\hat z_i=\beta_0+"
@@ -763,16 +836,20 @@ with part2:
 
         st.write(
             "Both Ridge and Lasso predict log-transformed "
-            "damage using an intercept and coefficients for "
-            "the encoded predictors. Their main difference "
-            "is how they penalize those coefficients."
+            "damage using an intercept and coefficients "
+            "for the encoded predictors. Their main "
+            "difference is how they penalize coefficients."
         )
 
         st.divider()
 
-        st.markdown("### Ridge regression · L2 penalty")
+        st.markdown(
+            "### Ridge regression · L2 penalty"
+        )
 
-        st.markdown("**Model setting: α = 10**")
+        st.markdown(
+            "**Model setting: α = 10**"
+        )
 
         st.latex(
             r"\min_{\beta_0,\beta}\;"
@@ -788,17 +865,22 @@ with part2:
         )
 
         st.write(
-            "**Ridge α = 10** means that the coefficient "
-            "penalty is multiplied by 10. Increasing alpha "
-            "generally shrinks coefficients more strongly "
-            "toward zero. Ridge usually retains all features."
+            "**Ridge α = 10** means the coefficient "
+            "penalty is multiplied by 10. Increasing "
+            "alpha generally shrinks coefficients "
+            "toward zero. Ridge usually retains "
+            "all features."
         )
 
         st.divider()
 
-        st.markdown("### Lasso regression · L1 penalty")
+        st.markdown(
+            "### Lasso regression · L1 penalty"
+        )
 
-        st.markdown("**Model setting: α = 0.01**")
+        st.markdown(
+            "**Model setting: α = 0.01**"
+        )
 
         st.latex(
             r"\min_{\beta_0,\beta}\;"
@@ -811,47 +893,44 @@ with part2:
 
         st.write(
             "Lasso minimizes squared prediction errors "
-            "plus a penalty on the absolute values "
-            "of the coefficients."
+            "plus a penalty on absolute coefficient values."
         )
 
         st.write(
-            "**Lasso α = 0.01** means that the absolute-"
-            "coefficient penalty is multiplied by 0.01. "
-            "Unlike Ridge, Lasso can shrink coefficients "
-            "exactly to zero, effectively selecting features."
+            "**Lasso α = 0.01** means the coefficient "
+            "penalty is multiplied by 0.01. "
+            "Lasso can set coefficients exactly to zero, "
+            "effectively selecting features."
         )
 
         st.info(
-            "Ridge α = 10 and Lasso α = 0.01 are not directly "
-            "comparable regularization strengths. "
+            "Ridge α = 10 and Lasso α = 0.01 are not "
+            "directly comparable regularization strengths. "
             "The penalty types and loss scaling differ. "
-            "These are preliminary settings, not alpha values "
-            "selected by tuning on the 2025 test set."
+            "These are preliminary settings, not values "
+            "selected using the 2025 test set."
         )
 
         st.divider()
 
-        st.markdown("### 4. Convert predictions back to USD")
+        st.markdown(
+            "### 4. Convert predictions back to USD"
+        )
 
         st.latex(
             r"\hat y=\exp(\hat z)-1"
         )
 
         st.write(
-            "This converts the predicted log-scale value "
+            "This converts predicted log-scale damage "
             "back to dollars. However, because exponentiation "
             "is nonlinear, the result is not necessarily "
             "the arithmetic expected damage."
         )
 
-        st.write(
-            "Additional calibration would be required before "
-            "combining Part 1 and Part 2 into a reliable "
-            "expected-loss prediction in USD."
+        st.markdown(
+            "### 5. Compare against baselines"
         )
-
-        st.markdown("### 5. Compare against baselines")
 
         st.write(
             "A baseline is a simple reference prediction, "
@@ -861,19 +940,17 @@ with part2:
             "coefficients and have no alpha parameter."
         )
 
-        st.markdown("### 6. Evaluate on unseen data")
-
-        st.write(
-            "Evaluate predictions on the 2025 test set using "
-            "MAE in USD, RMSE in USD and MAE on the log1p scale. "
-            "Any future tuning of alpha should use "
-            "training-period validation rather than the "
-            "final 2025 test outcomes."
+        st.markdown(
+            "### 6. Evaluate on unseen data"
         )
 
-    # --------------------------------------------------------
-    # MODEL COMPARISON
-    # --------------------------------------------------------
+        st.write(
+            "Evaluate predictions on the 2025 test set "
+            "using MAE in USD, RMSE in USD and MAE "
+            "on the log1p scale. Future alpha tuning "
+            "should use training-period validation "
+            "rather than the final 2025 test outcomes."
+        )
 
     section(
         "Model evaluation",
@@ -896,7 +973,12 @@ with part2:
     else:
 
         if "model" in df.columns:
-            names = df["model"].astype(str).tolist()
+
+            names = (
+                df["model"]
+                .astype(str)
+                .tolist()
+            )
 
             default = (
                 names.index("ridge_alpha_10")
@@ -911,7 +993,9 @@ with part2:
             )
 
             row = df.loc[
-                df["model"].astype(str).eq(chosen)
+                df["model"]
+                .astype(str)
+                .eq(chosen)
             ].iloc[0]
 
         else:
@@ -922,7 +1006,10 @@ with part2:
         with c1:
             metric(
                 "MAE · USD ↓",
-                number(row, "test_mae_usd"),
+                number(
+                    row,
+                    "test_mae_usd",
+                ),
                 ",.0f",
                 " USD",
             )
@@ -930,13 +1017,19 @@ with part2:
         with c2:
             metric(
                 "MAE · log1p ↓",
-                number(row, "test_log1p_mae"),
+                number(
+                    row,
+                    "test_log1p_mae",
+                ),
             )
 
         with c3:
             metric(
                 "RMSE · USD ↓",
-                number(row, "test_rmse_usd"),
+                number(
+                    row,
+                    "test_rmse_usd",
+                ),
                 ",.0f",
                 " USD",
             )
@@ -946,7 +1039,10 @@ with part2:
         with c1:
             metric(
                 "Mean predicted positive damage",
-                number(row, "mean_pred_usd"),
+                number(
+                    row,
+                    "mean_pred_usd",
+                ),
                 ",.0f",
                 " USD",
             )
@@ -954,7 +1050,10 @@ with part2:
         with c2:
             metric(
                 "Mean observed positive damage",
-                number(row, "mean_actual_usd"),
+                number(
+                    row,
+                    "mean_actual_usd",
+                ),
                 ",.0f",
                 " USD",
             )
@@ -976,7 +1075,9 @@ with part2:
                 "Log-scale MAE across candidate models",
             )
 
-            _, center, _ = st.columns([1, 3, 1])
+            _, center, _ = st.columns(
+                [1, 3, 1]
+            )
 
             with center:
 
@@ -999,12 +1100,14 @@ with part2:
                 )
 
                 st.caption(
-                    "Lower is better. The constant baselines "
+                    "Lower is better. Constant baselines "
                     "provide a reference for evaluating "
                     "the regression models."
                 )
 
-        with st.expander("Full severity metrics"):
+        with st.expander(
+            "Full severity metrics"
+        ):
             st.dataframe(
                 df,
                 width="stretch",
@@ -1037,155 +1140,26 @@ with part2:
     note(
         "The models are evaluated on positive losses "
         "from 2025. The complete two-part expected "
-        "loss in USD has not yet been calibrated or validated. "
-        "Extreme events, missing outcomes and changing "
-        "exposure remain important limitations."
+        "loss in USD has not yet been calibrated "
+        "or validated. Extreme events, missing outcomes "
+        "and changing exposure remain limitations."
     )
 
 
 # ============================================================
-# TAB 4 — PREDICTION STUDIO
+# TAB 5 — STORM IMPACT SIMULATOR
 # ============================================================
 
-with prediction:
+with simulator:
 
     section(
-        "04 / Interactive model",
-        "Prediction Studio",
-        "Select a state, event type and month to estimate "
-        "positive recorded-damage probability.",
+        "05 / Interactive model exploration",
+        "Storm Impact Simulator",
+        "Predict positive-damage probability, explore "
+        "historical severity and compare storm scenarios.",
     )
 
-    if not MODEL_PATH.is_file():
-
-        with st.container(border=True):
-
-            st.markdown(
-                "#### Prediction model not installed yet"
-            )
-
-            st.write(
-                "The dashboard needs a trusted locally "
-                "exported logistic regression model. "
-                "The other dashboard tabs work without it."
-            )
-
-            st.code(
-                "python export_part1_model.py --data data",
-                language="bash",
-            )
-
-            st.caption(
-                "Expected output: models/part1_logistic.joblib. "
-                "Run this from the noaa_production folder "
-                "with your NOAA CSV files in data/."
-            )
-
-            st.info(
-                "If export_part1_model.py is missing, "
-                "it must be added before interactive "
-                "predictions will work."
-            )
-
-    else:
-
-        try:
-            import joblib
-
-            # Only load locally created, trusted model files.
-            model = joblib.load(MODEL_PATH)
-
-            encoder = (
-                model.named_steps["prep"]
-                .named_transformers_["cat"]
-            )
-
-            states = sorted(
-                map(str, encoder.categories_[0])
-            )
-
-            events = sorted(
-                map(str, encoder.categories_[1])
-            )
-
-            months = sorted(
-                map(int, encoder.categories_[2])
-            )
-
-            with st.container(border=True):
-
-                a, b, c = st.columns(3)
-
-                with a:
-                    state = st.selectbox(
-                        "State",
-                        states,
-                    )
-
-                with b:
-                    event = st.selectbox(
-                        "Event type",
-                        events,
-                    )
-
-                with c:
-                    month = st.selectbox(
-                        "Month",
-                        months,
-                        format_func=lambda x: (
-                            calendar.month_name[x]
-                        ),
-                    )
-
-                x = pd.DataFrame([
-                    {
-                        "STATE": state,
-                        "EVENT_TYPE": event,
-                        "MONTH": str(month),
-                    }
-                ])
-
-                probability = float(
-                    model.predict_proba(x)[0, 1]
-                )
-
-            st.metric(
-                "Probability of positive recorded damage",
-                f"{probability:.1%}",
-            )
-
-            st.progress(
-                max(0.0, min(1.0, probability))
-            )
-
-            note(
-                "This is a probability, not a dollar-loss "
-                "estimate. It is based on training records "
-                "with observed damage from 2021–2024."
-            )
-
-        except (
-            ImportError,
-            OSError,
-            ValueError,
-            KeyError,
-            AttributeError,
-        ) as exc:
-
-            st.error(
-                "Could not load or use the saved model. "
-                "Check its preprocessing pipeline "
-                "and dependencies."
-            )
-
-            with st.expander("Technical details"):
-                st.code(str(exc))
-
-    st.caption(
-        "Expected loss in USD will be added only after "
-        "the positive-severity component and combined "
-        "two-part prediction are validated."
-    )
+    render_storm_simulator(ROOT)
 
 
 # ============================================================
