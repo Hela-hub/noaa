@@ -24,6 +24,7 @@ A reproducible student project based on NOAA Storm Events **details** data for t
    ```bash
    python eda.py --data data --out outputs
    python train.py --data data
+   python assure_backtest.py --data data --out outputs/assure   # Model Assurance I backtest
    streamlit run app.py
    pytest -q
    ```
