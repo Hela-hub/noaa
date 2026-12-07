@@ -292,8 +292,8 @@ DEFAULTS = [
     # (model, setting, library default, our setting, why)
     ('TweedieRegressor', 'power', '0 (normal)', '1.5', 'zeros + skewed positives; normal allows negative forecasts'),
     ('TweedieRegressor', 'link', 'auto (identity at power 0)', 'log', 'forecast must be positive; effects multiply'),
-    ('TweedieRegressor', 'alpha (L2)', '1.0', '0.001, tuned', 'alpha = 1 shrinks the 62 effects too hard'),
-    ('TweedieRegressor', 'max_iter', '100', '5000', 'lbfgs needs more steps to converge'),
+    ('TweedieRegressor', 'alpha (L2)', '1.0', '0.001, tuned', 'alpha = 1 shrinks the effects about 8-fold (check)'),
+    ('TweedieRegressor', 'max_iter', '100', '5000', 'stops before convergence; 150 steps needed (check)'),
     ('HistGradientBoosting', 'loss', 'squared_error', 'poisson', 'squared error chases the few catastrophes'),
     ('HistGradientBoosting', 'max_leaf_nodes', '31', '8, tuned', 'about 2,400 rows: deep trees overfit'),
     ('HistGradientBoosting', 'learning_rate, max_iter', '0.1, 100', '0.05, 300, tuned', 'slower, steadier fit'),

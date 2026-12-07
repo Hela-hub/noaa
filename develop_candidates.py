@@ -8,15 +8,62 @@ Nothing is compared on test data here. It writes to outputs/develop/:
     defaults_table.tex   library default vs our setting, for every model
     q2_checks.csv        facts about the state x month target that guide the choice
 """
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import sklearn
+from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import LogisticRegression, PoissonRegressor, TweedieRegressor
+from sklearn.neighbors import KNeighborsRegressor
 
 from models import DEFAULTS, Q2_HISTORY, add_history, q2_candidates, state_month_table
 from noaa_storm.core import STATES, load_details
 
 OUT = Path('outputs/develop')
+
+
+# Library parameter behind each "Default" entry in DEFAULTS, read from the installed
+# library itself so the table cannot drift from the real defaults.
+LIBRARY_DEFAULTS = {
+    ('TweedieRegressor', 'power'): (TweedieRegressor, 'power'),
+    ('TweedieRegressor', 'link'): (TweedieRegressor, 'link'),
+    ('TweedieRegressor', 'alpha (L2)'): (TweedieRegressor, 'alpha'),
+    ('TweedieRegressor', 'max_iter'): (TweedieRegressor, 'max_iter'),
+    ('HistGradientBoosting', 'loss'): (HistGradientBoostingRegressor, 'loss'),
+    ('HistGradientBoosting', 'max_leaf_nodes'): (HistGradientBoostingRegressor, 'max_leaf_nodes'),
+    ('HistGradientBoosting', 'early_stopping'): (HistGradientBoostingRegressor, 'early_stopping'),
+    ('KNeighborsRegressor', 'n_neighbors'): (KNeighborsRegressor, 'n_neighbors'),
+    ('LogisticRegression', 'C (L2 penalty)'): (LogisticRegression, 'C'),
+    ('PoissonRegressor', 'alpha (L2)'): (PoissonRegressor, 'alpha'),
+}
+
+
+def check_defaults():
+    """Print the real library default next to the one written in the table."""
+    written = {(m, s): d for m, s, d, _, _ in DEFAULTS}
+    print(f'scikit-learn {sklearn.__version__}: library default vs table')
+    for key, (cls, param) in LIBRARY_DEFAULTS.items():
+        print(f'  {key[0]:22s} {param:15s} library={cls().get_params()[param]!r:18} table={written[key]}')
+
+
+def glm_default_checks(table):
+    """Evidence for two GLM settings: max_iter and alpha."""
+    y = table.damage_musd
+    glm = q2_candidates()['glm_tweedie']()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        glm.set_params(m__max_iter=100).fit(table, y)
+    out = {'GLM with default max_iter=100: convergence warning': any(
+        issubclass(w.category, ConvergenceWarning) for w in caught)}
+    glm.set_params(m__max_iter=5000).fit(table, y)
+    out['GLM iterations needed to converge'] = int(glm[-1].n_iter_)
+    spread_ours = np.std(glm[-1].coef_)
+    glm.set_params(m__alpha=1.0).fit(table, y)
+    out['GLM effect spread, alpha=1 / alpha=0.001'] = round(np.std(glm[-1].coef_) / spread_ours, 2)
+    return out
 
 
 def defaults_table():
@@ -51,8 +98,9 @@ def q2_checks():
     checks['corr log hist_12m vs log events_12m'] = round(corr.loc['hist_12m', 'events_12m'], 2)
     checks['corr log hist_12m vs log same_month_ly'] = round(corr.loc['hist_12m', 'same_month_ly'], 2)
 
+    checks.update(glm_default_checks(table))
+
     # Every candidate fits on the training data without errors or warnings.
-    import warnings
     for name, make in q2_candidates().items():
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')
@@ -66,5 +114,6 @@ def q2_checks():
 
 if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
+    check_defaults()
     defaults_table()
     q2_checks()
