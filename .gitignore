@@ -10,3 +10,5 @@ __pycache__/
 *.joblib
 models/
 .DS_Store
+data/old_versions/
+data/*.gz

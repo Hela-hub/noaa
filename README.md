@@ -18,7 +18,7 @@ A reproducible student project based on NOAA Storm Events **details** data for t
    ```
 
    `pyproject.toml` lists the direct dependencies with minimum versions; `requirements-lock.txt` pins every package (including transitive ones) so results can be reproduced exactly. After changing dependencies, regenerate the lock file with the command at the top of it.
-3. Put the five `StormEvents_details*.csv` files for 2021–2025 into `data/` (see `data/README.md`).
+3. Get the pinned NOAA files for 2021–2026 with `python fetch_data.py` (see `data/README.md`).
 4. Run:
 
    ```bash
