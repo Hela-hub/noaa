@@ -8,3 +8,5 @@ __pycache__/
 .env
 *.pkl
 *.joblib
+models/
+.DS_Store

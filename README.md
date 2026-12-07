@@ -8,11 +8,16 @@ A reproducible student project based on NOAA Storm Events **details** data for t
 2. In the integrated terminal:
 
    ```bash
+   # Python 3.11 (see .python-version)
    python -m venv .venv
    # Windows PowerShell: .venv\Scripts\Activate.ps1
    # macOS/Linux: source .venv/bin/activate
-   python -m pip install -e '.[dev]'
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements-lock.txt   # exact, pinned versions
+   python -m pip install -e . --no-deps             # the noaa_storm package itself
    ```
+
+   `pyproject.toml` lists the direct dependencies with minimum versions; `requirements-lock.txt` pins every package (including transitive ones) so results can be reproduced exactly. After changing dependencies, regenerate the lock file with the command at the top of it.
 3. Put the five `StormEvents_details*.csv` files for 2021–2025 into `data/` (see `data/README.md`).
 4. Run:
 
