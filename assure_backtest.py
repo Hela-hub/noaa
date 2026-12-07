@@ -69,8 +69,8 @@ TEST_PLAN = {
 # The candidate models live in models.py (all three questions in one place).
 from models import REGION
 from models import as_text as _X
-from models import q1_part1_candidates as part1_candidates
-from models import q1_part2_candidates as part2_candidates
+from models import event_part1_candidates as part1_candidates
+from models import event_part2_candidates as part2_candidates
 
 
 # ---------------------------------------------------------------------------

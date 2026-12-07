@@ -1,13 +1,13 @@
 """All candidate models for the three research questions, in one place.
 
-Q2 Prediction (one row = one state in one month)
+Q1 Prediction (one row = one state in one month)
     "What total property damage should we expect in a state next month?"
     baseline      the state's average monthly damage in the training years
     candidate A   Tweedie GLM, log link           (global, additive)
     candidate B   gradient boosting, Poisson loss (thresholds, interactions)
     candidate C   k-nearest neighbours            (local: similar past state-months)
 
-Q1 Inference (one row = one event)
+Q2 Inference (one row = one event)
     "For future reported events, does a state's probability of recorded damage
      differ from the national level, given event type and month?"
     logistic GEE, clustered by storm episode (statsmodels), state effects coded
@@ -68,7 +68,7 @@ def as_text(d, columns):
 
 
 # ===========================================================================
-# Q2 PREDICTION: state x month
+# Q1 PREDICTION: state x month
 # ===========================================================================
 def state_month_table(events, states, first_year, last_year):
     """One row per state x year x month: total reported damage (USD millions)
@@ -96,9 +96,9 @@ def add_history(table):
     return t.dropna(subset=['hist_12m', 'same_month_ly', 'events_12m']).reset_index(drop=True)
 
 
-Q2_CATEGORIES = ['STATE', 'MONTH']
-Q2_HISTORY = ['hist_12m', 'same_month_ly', 'events_12m']
-Q2_INPUTS = Q2_CATEGORIES + Q2_HISTORY
+Q1_CATEGORIES = ['STATE', 'MONTH']
+Q1_HISTORY = ['hist_12m', 'same_month_ly', 'events_12m']
+Q1_INPUTS = Q1_CATEGORIES + Q1_HISTORY
 TWEEDIE_POWER = 1.5   # between Poisson (1) and gamma (2): exact zeros + skewed positive part
 
 
@@ -127,14 +127,14 @@ class StateMean:
         return self.means_.reindex(X.STATE.values).fillna(self.overall_).to_numpy()
 
 
-def q2_candidates():
+def q1_candidates():
     """name -> function that returns a fresh, unfitted model.
-    Every model takes the columns Q2_INPUTS and predicts damage in USD millions."""
+    Every model takes the columns Q1_INPUTS and predicts damage in USD millions."""
     def glm():
         return Pipeline([
             ('prep', ColumnTransformer([
-                ('cat', OneHotEncoder(handle_unknown='ignore'), Q2_CATEGORIES),
-                ('hist', Pipeline([('log', log1p()), ('scale', StandardScaler())]), Q2_HISTORY)])),
+                ('cat', OneHotEncoder(handle_unknown='ignore'), Q1_CATEGORIES),
+                ('hist', Pipeline([('log', log1p()), ('scale', StandardScaler())]), Q1_HISTORY)])),
             # log E[Y] = state + month + b * log(1 + recent history); Tweedie, power 1.5.
             # alpha: small L2 penalty so 50 states x 12 months stay estimable (tuned in Part II).
             ('m', TweedieRegressor(power=TWEEDIE_POWER, link='log', alpha=1e-3, max_iter=5000))])
@@ -143,7 +143,7 @@ def q2_candidates():
         return Pipeline([
             ('prep', ColumnTransformer([
                 ('state', OneHotEncoder(handle_unknown='ignore', sparse_output=False), ['STATE']),
-                ('rest', 'passthrough', ['MONTH'] + Q2_HISTORY)])),
+                ('rest', 'passthrough', ['MONTH'] + Q1_HISTORY)])),
             # Poisson loss: log link, non-negative mean, zeros allowed (scikit-learn has no
             # Tweedie loss for boosting; Poisson is the closest). Small trees and a slow
             # learning rate because n is only ~2 400 rows (all tuned in Part II).
@@ -156,7 +156,7 @@ def q2_candidates():
         return Pipeline([
             ('prep', ColumnTransformer([
                 ('month', FunctionTransformer(month_circle), ['MONTH']),
-                ('hist', log1p(), Q2_HISTORY)])),
+                ('hist', log1p(), Q1_HISTORY)])),
             # Distances need comparable scales -> standardise every input.
             ('scale', StandardScaler()),
             # Forecast = average of the k most similar past state-months (same season,
@@ -172,9 +172,9 @@ def q2_candidates():
 
 
 # ===========================================================================
-# Q1 INFERENCE: state effect on P(damage > 0), event level
+# Q2 INFERENCE: state effect on P(damage > 0), event level
 # ===========================================================================
-def q1_gee(events):
+def q2_gee(events):
     """Logistic GEE: logit P(damage>0) = state + event type + month.
     - groups = storm episode: events of one storm are correlated, so standard
       errors are cluster-robust ('sandwich') by episode.
@@ -191,7 +191,7 @@ def q1_gee(events):
 
 # Event-level models of the earlier predictive question (P(damage>0) and size of
 # positive damage). Kept because the first Assurance backtest (assure_backtest.py) used them.
-Q1_INPUTS = ['STATE', 'EVENT_TYPE', 'MONTH']
+EVENT_INPUTS = ['STATE', 'EVENT_TYPE', 'MONTH']
 
 
 class NaiveRate:
@@ -213,22 +213,22 @@ class NaiveMedian:
         return np.full(len(X), self.m_)
 
 
-def q1_part1_candidates():
+def event_part1_candidates():
     return {
-        'champion_logit_full': (Q1_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q1_INPUTS)), ('m', LogisticRegression(C=1.0, max_iter=1000))])),
+        'champion_logit_full': (EVENT_INPUTS, lambda: Pipeline([
+            ('prep', one_hot(EVENT_INPUTS)), ('m', LogisticRegression(C=1.0, max_iter=1000))])),
         'challenger_logit_type': (['EVENT_TYPE'], lambda: Pipeline([
             ('prep', one_hot(['EVENT_TYPE'])), ('m', LogisticRegression(C=1.0, max_iter=1000))])),
         'naive_rate': ([], NaiveRate),
     }
 
 
-def q1_part2_candidates():
+def event_part2_candidates():
     return {
-        'champion_ridge': (Q1_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q1_INPUTS)), ('m', Ridge(alpha=10.0))])),
-        'challenger_lasso': (Q1_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q1_INPUTS)), ('m', Lasso(alpha=0.01, max_iter=5000))])),
+        'champion_ridge': (EVENT_INPUTS, lambda: Pipeline([
+            ('prep', one_hot(EVENT_INPUTS)), ('m', Ridge(alpha=10.0))])),
+        'challenger_lasso': (EVENT_INPUTS, lambda: Pipeline([
+            ('prep', one_hot(EVENT_INPUTS)), ('m', Lasso(alpha=0.01, max_iter=5000))])),
         'naive_median': ([], NaiveMedian),
     }
 

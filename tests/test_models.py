@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from models import add_history, month_circle, q2_candidates, state_month_table
+from models import add_history, month_circle, q1_candidates, state_month_table
 
 
 def small_table():
@@ -35,6 +35,6 @@ def test_candidates_predict_non_negative():
     events = pd.DataFrame({'STATE': ['A'], 'YEAR': [2021], 'MONTH': [1], 'damage_usd': [1e6]})
     t = add_history(state_month_table(events, ['A', 'B', 'C'], 2021, 2023))   # 72 rows
     t['damage_musd'] = rng.gamma(0.5, 2, len(t)) * rng.integers(0, 2, len(t))
-    for name, make in q2_candidates().items():
+    for name, make in q1_candidates().items():
         pred = make().fit(t, t.damage_musd).predict(t)
         assert (pred >= 0).all(), name

@@ -6,7 +6,7 @@ How to run (from the project root):
 Uses training data only (2021-2025); the 2026 hold-out is not touched.
 Nothing is compared on test data here. It writes to outputs/develop/:
     defaults_table.tex   library default vs our setting, for every model
-    q2_checks.csv        facts about the state x month target that guide the choice
+    q1_checks.csv        facts about the state x month target that guide the choice
 """
 import warnings
 from pathlib import Path
@@ -19,7 +19,7 @@ from sklearn.exceptions import ConvergenceWarning
 from sklearn.linear_model import LogisticRegression, PoissonRegressor, TweedieRegressor
 from sklearn.neighbors import KNeighborsRegressor
 
-from models import DEFAULTS, Q2_HISTORY, add_history, q2_candidates, state_month_table
+from models import DEFAULTS, Q1_HISTORY, add_history, q1_candidates, state_month_table
 from noaa_storm.core import STATES, load_details
 
 OUT = Path('outputs/develop')
@@ -52,7 +52,7 @@ def check_defaults():
 def glm_default_checks(table):
     """Evidence for two GLM settings: max_iter and alpha."""
     y = table.damage_musd
-    glm = q2_candidates()['glm_tweedie']()
+    glm = q1_candidates()['glm_tweedie']()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
         glm.set_params(m__max_iter=100).fit(table, y)
@@ -75,7 +75,7 @@ def defaults_table():
     print(table.to_string(index=False))
 
 
-def q2_checks():
+def q1_checks():
     events = load_details('data')                                   # 2021-2025 only
     table = add_history(state_month_table(events, STATES, 2021, 2025))
     y = table.damage_musd
@@ -94,21 +94,21 @@ def q2_checks():
     checks['variance-mean slope across states (Tweedie p)'] = round(slope, 2)
 
     # Are the history inputs nearly the same thing? (collinearity for the GLM)
-    corr = np.log1p(table[Q2_HISTORY]).corr()
+    corr = np.log1p(table[Q1_HISTORY]).corr()
     checks['corr log hist_12m vs log events_12m'] = round(corr.loc['hist_12m', 'events_12m'], 2)
     checks['corr log hist_12m vs log same_month_ly'] = round(corr.loc['hist_12m', 'same_month_ly'], 2)
 
     checks.update(glm_default_checks(table))
 
     # Every candidate fits on the training data without errors or warnings.
-    for name, make in q2_candidates().items():
+    for name, make in q1_candidates().items():
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')
             make().fit(table, y)
         checks[f'fit {name}: warnings'] = len(caught)
 
     result = pd.Series(checks, name='value')
-    result.to_csv(OUT / 'q2_checks.csv')
+    result.to_csv(OUT / 'q1_checks.csv')
     print(result.to_string())
 
 
@@ -116,4 +116,4 @@ if __name__ == '__main__':
     OUT.mkdir(parents=True, exist_ok=True)
     check_defaults()
     defaults_table()
-    q2_checks()
+    q1_checks()
