@@ -12,3 +12,4 @@ models/
 .DS_Store
 data/old_versions/
 data/*.gz
+data/iem_cow/

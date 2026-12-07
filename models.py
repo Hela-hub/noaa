@@ -183,26 +183,48 @@ def q2_candidates():
 
 
 # ---------------------------------------------------------------------------
-# Q3 Causal (tornado warnings). Not run yet: needs lead times from IEM.
-# Outcome: injuries + deaths per tornado (a count -> Poisson).
-# Treatment: warning lead time in minutes (in bins: 0, 1-10, 11-20, 21+).
-# Controls (confounders): EF rating, path length and width, month, hour, state.
+# Q3 Causal (tornado warnings). Data: python tornado_leadtime.py
+#   -> data/tornado_leadtime.csv, one row per NOAA tornado, 2021-2025.
+# Outcome: direct injuries + deaths per tornado (a count -> Poisson).
+# Treatment: warning lead time group: 0 (unwarned), 1-10, 11-20, 21+ minutes.
+# Controls (confounders): EF rating, path length and width, month, local hour,
+# and the forecast office (WFO), because warning practice differs by office.
+# Methods follow Lecture 3, "When the question is causal": design first, a
+# parametric model with valid inference, ML only for nuisance parts (double ML);
+# heterogeneous effects with causal forests (Lecture 2, Wager & Athey 2018).
 # ---------------------------------------------------------------------------
 Q3_TREATMENT = ['LEAD_TIME_BIN']
-Q3_CONTROLS = ['TOR_F_SCALE', 'MONTH', 'HOUR', 'STATE']
+Q3_CATEGORIES = ['TOR_F_SCALE', 'MONTH_NAME', 'HOUR', 'WFO']
+Q3_NUMBERS = ['log_length', 'log_width']     # log(1 + miles), log(1 + yards)
+
+
+def q3_inputs(d):
+    """Model inputs for Q3: categories as text, path size on the log scale."""
+    x = d[Q3_TREATMENT + Q3_CATEGORIES].astype(str)
+    x['log_length'] = np.log1p(d.TOR_LENGTH)
+    x['log_width'] = np.log1p(d.TOR_WIDTH)
+    return x
 
 
 def q3_candidates():
+    adjusted = ColumnTransformer([
+        ('cat', OneHotEncoder(handle_unknown='ignore'), Q3_TREATMENT + Q3_CATEGORIES),
+        ('num', 'passthrough', Q3_NUMBERS)])
     return {
-        # Naive: average casualties per lead-time bin, no controls. Confounded:
+        # Naive: average casualties per lead-time group, no controls. Confounded:
         # strong tornadoes get longer warnings AND hurt more people.
-        'naive_lead_time_only': (Q3_TREATMENT, lambda: Pipeline([
-            ('prep', one_hot(Q3_TREATMENT)), ('m', PoissonRegressor(alpha=0.0))])),
-        # Main model: Poisson regression with controls; the lead-time coefficients
-        # are the adjusted effects (identification assumes no unmeasured confounders).
-        'champion_poisson_adjusted': (Q3_TREATMENT + Q3_CONTROLS, lambda: Pipeline([
-            ('prep', one_hot(Q3_TREATMENT + Q3_CONTROLS)), ('m', PoissonRegressor(alpha=1e-4, max_iter=1000))])),
-        # Challenger: double machine learning (residualise outcome and treatment on
-        # the controls with flexible models, then regress residual on residual).
-        # To be added when the data are in.
+        'naive_lead_time_only': lambda: Pipeline([
+            ('prep', one_hot(Q3_TREATMENT)), ('m', PoissonRegressor(alpha=0.0, max_iter=1000))]),
+        # Champion: Poisson regression with controls. exp(coefficient of a lead-time
+        # group) = casualty rate ratio vs unwarned tornadoes of the same strength,
+        # size, month, hour and office (assumes no unmeasured confounders + overlap).
+        # For confidence intervals, refit with statsmodels and cluster by EPISODE_ID.
+        'champion_poisson_adjusted': lambda: Pipeline([
+            ('prep', adjusted), ('m', PoissonRegressor(alpha=1e-4, max_iter=2000))]),
+        # Challenger: double / debiased ML (Lecture 3; Chernozhukov et al. 2018).
+        #   1. predict casualties from the controls with boosting (cross-fitted)
+        #   2. predict lead time from the controls with boosting (cross-fitted)
+        #   3. regress residual 1 on residual 2 -> effect of one extra minute
+        # Extra: a causal forest shows for WHICH tornadoes warnings help most.
+        # Both are added once data/tornado_leadtime.csv exists.
     }
