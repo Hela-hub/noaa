@@ -22,6 +22,7 @@ A reproducible student project based on NOAA Storm Events **details** data for t
 4. Run:
 
    ```bash
+   python problem_definition.py                                 # numbers, figures and tables for the Problem Definition report
    python eda.py --data data --out outputs
    python train.py --data data
    python assure_backtest.py --data data --out outputs/assure   # Model Assurance I backtest
@@ -30,6 +31,13 @@ A reproducible student project based on NOAA Storm Events **details** data for t
    ```
 
 The four EDA charts and six CSV summaries appear in `outputs/`. The Streamlit app visualizes those charts. The `train.py` model is **exploratory**, not validated for deployment.
+
+## Where the models are
+
+All candidate models (baseline, champion, challenger) for the three research
+questions are defined in `models.py`. `assure_backtest.py` imports them from there.
+
+If you get `No module named 'noaa_storm'`, run `python -m pip install -e . --no-deps` once inside the venv.
 
 ## Two-part model
 

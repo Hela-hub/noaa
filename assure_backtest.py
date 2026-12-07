@@ -3,7 +3,7 @@
 Run from the project root:
     python assure_backtest.py --data data --out outputs/assure
 
-Frozen candidates (specifications and hyperparameters fixed in Develop, never tuned here):
+Frozen candidates (defined in models.py, never tuned here):
     Part 1, P(DAMAGE_PROPERTY > 0 | observed):
         champion   logistic regression on STATE + EVENT_TYPE + MONTH, C = 1
         challenger logistic regression on EVENT_TYPE only, C = 1
@@ -31,11 +31,8 @@ import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-from sklearn.compose import ColumnTransformer
-from sklearn.linear_model import Lasso, LogisticRegression, Ridge
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
-from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
 
 from noaa_storm.core import load_details
 
@@ -69,78 +66,11 @@ TEST_PLAN = {
             'green': '>= 0.15', 'amber': '0.05 to 0.15', 'red': '< 0.05'},
 }
 
-REGION = {}
-for _region, _states in {
-    'Northeast': ['CONNECTICUT', 'MAINE', 'MASSACHUSETTS', 'NEW HAMPSHIRE', 'RHODE ISLAND', 'VERMONT',
-                  'NEW JERSEY', 'NEW YORK', 'PENNSYLVANIA'],
-    'Midwest': ['ILLINOIS', 'INDIANA', 'MICHIGAN', 'OHIO', 'WISCONSIN', 'IOWA', 'KANSAS', 'MINNESOTA',
-                'MISSOURI', 'NEBRASKA', 'NORTH DAKOTA', 'SOUTH DAKOTA'],
-    'South': ['DELAWARE', 'FLORIDA', 'GEORGIA', 'MARYLAND', 'NORTH CAROLINA', 'SOUTH CAROLINA', 'VIRGINIA',
-              'WEST VIRGINIA', 'ALABAMA', 'KENTUCKY', 'MISSISSIPPI', 'TENNESSEE', 'ARKANSAS', 'LOUISIANA',
-              'OKLAHOMA', 'TEXAS'],
-    'West': ['ARIZONA', 'COLORADO', 'IDAHO', 'MONTANA', 'NEVADA', 'NEW MEXICO', 'UTAH', 'WYOMING', 'ALASKA',
-             'CALIFORNIA', 'HAWAII', 'OREGON', 'WASHINGTON'],
-}.items():
-    for _s in _states:
-        REGION[_s] = _region
-
-
-# ---------------------------------------------------------------------------
-# Frozen candidates
-# ---------------------------------------------------------------------------
-def _encoder(cols):
-    return ColumnTransformer([('cat', OneHotEncoder(handle_unknown='ignore'), cols)])
-
-
-def _X(d, cols):
-    return d[cols].astype(str)
-
-
-class NaiveRate:
-    """Predicts the training positive rate for every case."""
-    cols = []
-
-    def fit(self, X, y):
-        self.p_ = float(np.mean(y))
-        return self
-
-    def predict_proba(self, X):
-        p = np.full(len(X), self.p_)
-        return np.column_stack([1 - p, p])
-
-
-class NaiveMedian:
-    cols = []
-
-    def fit(self, X, y):
-        self.m_ = float(np.median(y))
-        return self
-
-    def predict(self, X):
-        return np.full(len(X), self.m_)
-
-
-def part1_candidates():
-    full = ['STATE', 'EVENT_TYPE', 'MONTH']
-    return {
-        'champion_logit_full': (full, lambda: Pipeline([
-            ('prep', _encoder(full)),
-            ('m', LogisticRegression(C=1.0, max_iter=1000, solver='lbfgs'))])),
-        'challenger_logit_type': (['EVENT_TYPE'], lambda: Pipeline([
-            ('prep', _encoder(['EVENT_TYPE'])),
-            ('m', LogisticRegression(C=1.0, max_iter=1000, solver='lbfgs'))])),
-        'naive_rate': ([], NaiveRate),
-    }
-
-
-def part2_candidates():
-    full = ['STATE', 'EVENT_TYPE', 'MONTH']
-    return {
-        'champion_ridge': (full, lambda: Pipeline([('prep', _encoder(full)), ('m', Ridge(alpha=10.0))])),
-        'challenger_lasso': (full, lambda: Pipeline([('prep', _encoder(full)),
-                                                     ('m', Lasso(alpha=0.01, max_iter=5000))])),
-        'naive_median': ([], NaiveMedian),
-    }
+# The candidate models live in models.py (all three questions in one place).
+from models import REGION
+from models import as_text as _X
+from models import q1_part1_candidates as part1_candidates
+from models import q1_part2_candidates as part2_candidates
 
 
 # ---------------------------------------------------------------------------
