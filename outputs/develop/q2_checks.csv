@@ -1,0 +1,14 @@
+,value
+rows (state-months with 12 months of history),2400
+first month with full history,2022-01
+share of exact zeros,0.263
+mean (USD m),22.35
+median (USD m),0.08
+max (USD m),16425.0
+variance-mean slope across states (Tweedie p),2.07
+corr log hist_12m vs log events_12m,0.49
+corr log hist_12m vs log same_month_ly,0.36
+fit baseline_state_mean: warnings,0
+fit glm_tweedie: warnings,0
+fit boosting_poisson: warnings,0
+fit knn: warnings,0

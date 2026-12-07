@@ -1,41 +1,45 @@
 """All candidate models for the three research questions, in one place.
 
-Every question has the same three roles:
-    baseline   a "do nothing clever" model with no inputs. A real model must beat it.
-    champion   the model we expect to use.
-    challenger a reasonable alternative that tries to beat the champion.
+Q2 Prediction (one row = one state in one month)
+    "What total property damage should we expect in a state next month?"
+    baseline      the state's average monthly damage in the training years
+    candidate A   Tweedie GLM, log link           (global, additive)
+    candidate B   gradient boosting, Poisson loss (thresholds, interactions)
+    candidate C   k-nearest neighbours            (local: similar past state-months)
 
-Settings (hyperparameters) are fixed here, before any testing. The backtest
-(assure_backtest.py) imports these models; it never changes them.
+Q1 Inference (one row = one event)
+    "For future reported events, does a state's probability of recorded damage
+     differ from the national level, given event type and month?"
+    logistic GEE, clustered by storm episode (statsmodels), state effects coded
+    as deviations from the national average.
 
-Q1 Descriptive, one row = one event (2021-2025)
-    "How do hazard type, region and season relate to the probability and size
-     of recorded property damage?"
-    Two parts, because damage is zero for most events and huge for a few:
-      Part 1: P(damage > 0)            -> classification, scored with log loss
-      Part 2: size of damage, if > 0   -> regression on log(1 + damage)
+Q3 Causal (one row = one tornado)
+    "Do longer warning lead times reduce injuries and deaths?"
+    naive         casualties by lead-time group, no controls
+    main          Poisson GLM with controls, standard errors clustered by episode
+    challenger    double / debiased machine learning (residual on residual)
 
-Q2 Predictive, one row = one state in one month
-    "What is the expected total property damage in a state and month,
-     forecast before the month starts?"
-    The target has exact zeros and a heavy tail -> Tweedie deviance.
+Settings are chosen here on purpose; the library default of each setting and the
+reason for any change are listed in DEFAULTS (printed by develop_candidates.py).
+Hyperparameters marked "tuned in Part II" are starting values only.
 
-Q3 Causal, one row = one tornado with a warning
-    "Do longer tornado warning lead times reduce injuries and deaths?"
-    Needs warning lead times from the Iowa Environmental Mesonet (not in the
-    NOAA files yet), so these models are written down but not run.
-
-Libraries: scikit-learn (all models), pandas and numpy.
+Libraries: scikit-learn, statsmodels, pandas, numpy.
 """
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
+import statsmodels.formula.api as smf
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.linear_model import Lasso, LogisticRegression, PoissonRegressor, Ridge, TweedieRegressor
+from sklearn.linear_model import Lasso, LogisticRegression, Ridge, TweedieRegressor
+from sklearn.model_selection import GroupKFold, cross_val_predict
+from sklearn.neighbors import KNeighborsRegressor
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
-# Census regions, used to check the models region by region.
+SEED = 42
+
+# Census regions, used to summarise and check the models region by region.
 REGION = {}
 for _region, _states in {
     'Northeast': ['CONNECTICUT', 'MAINE', 'MASSACHUSETTS', 'NEW HAMPSHIRE', 'RHODE ISLAND', 'VERMONT',
@@ -52,107 +56,67 @@ for _region, _states in {
         REGION[_s] = _region
 
 
-# ---------------------------------------------------------------------------
-# Shared building blocks
-# ---------------------------------------------------------------------------
 def one_hot(columns, dense=False):
-    """Turn category columns (state, event type, month) into 0/1 dummy columns.
-    handle_unknown='ignore': a category never seen in training gets all zeros.
-    dense=True gives a normal array (gradient boosting needs it)."""
+    """Category columns -> 0/1 dummy columns. A category never seen in training
+    gets all zeros (handle_unknown='ignore')."""
     return ColumnTransformer([('cat', OneHotEncoder(handle_unknown='ignore', sparse_output=not dense), columns)])
 
 
 def as_text(d, columns):
-    """Model inputs as text, so month 5 is a category, not the number 5."""
+    """Inputs as text, so month 5 is a category, not the number 5."""
     return d[columns].astype(str)
 
 
-class NaiveRate:
-    """Baseline for Part 1: the share of training events with damage,
-    predicted for every event. It ignores all inputs."""
-
-    def fit(self, X, y):
-        self.p_ = float(np.mean(y))
-        return self
-
-    def predict_proba(self, X):
-        p = np.full(len(X), self.p_)
-        return np.column_stack([1 - p, p])
-
-
-class NaiveMedian:
-    """Baseline for Part 2: the median training value, predicted for every event."""
-
-    def fit(self, X, y):
-        self.m_ = float(np.median(y))
-        return self
-
-    def predict(self, X):
-        return np.full(len(X), self.m_)
-
-
-# ---------------------------------------------------------------------------
-# Q1 Descriptive (event level). Used in the Model Assurance backtest.
-# Each entry: name -> (input columns, function that makes a fresh model)
-# ---------------------------------------------------------------------------
-Q1_INPUTS = ['STATE', 'EVENT_TYPE', 'MONTH']
-
-
-def q1_part1_candidates():
-    """P(damage > 0 | damage was reported)."""
-    return {
-        # Logistic regression: log-odds of damage = sum of one effect per state,
-        # per event type and per month. C=1 is scikit-learn's default L2 penalty;
-        # it shrinks the effects of rare categories toward zero.
-        'champion_logit_full': (Q1_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q1_INPUTS)),
-            ('m', LogisticRegression(C=1.0, max_iter=1000))])),
-        # Same model, event type only: tests whether state and month add anything.
-        'challenger_logit_type': (['EVENT_TYPE'], lambda: Pipeline([
-            ('prep', one_hot(['EVENT_TYPE'])),
-            ('m', LogisticRegression(C=1.0, max_iter=1000))])),
-        'naive_rate': ([], NaiveRate),
-    }
-
-
-def q1_part2_candidates():
-    """log(1 + damage) for events with positive damage."""
-    return {
-        # Ridge: linear regression with an L2 penalty (alpha=10) that shrinks
-        # every effect a little; keeps all categories.
-        'champion_ridge': (Q1_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q1_INPUTS)), ('m', Ridge(alpha=10.0))])),
-        # Lasso: L1 penalty (alpha=0.01) that can set effects exactly to zero,
-        # i.e. it drops categories that do not help.
-        'challenger_lasso': (Q1_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q1_INPUTS)), ('m', Lasso(alpha=0.01, max_iter=5000))])),
-        'naive_median': ([], NaiveMedian),
-    }
-
-
-# ---------------------------------------------------------------------------
-# Q2 Predictive (state x month)
-# ---------------------------------------------------------------------------
-Q2_INPUTS = ['STATE', 'MONTH']
-TWEEDIE_POWER = 1.5   # between 1 (Poisson) and 2 (gamma): zeros plus a skewed positive part
-
-
+# ===========================================================================
+# Q2 PREDICTION: state x month
+# ===========================================================================
 def state_month_table(events, states, first_year, last_year):
-    """One row per state x year x month with total reported damage (USD millions).
-    A state-month with no reported damage is 0. Missing damage cannot be added,
-    so the target is *reported* damage."""
+    """One row per state x year x month: total reported damage (USD millions)
+    and number of reported events. No reported damage that month -> 0.
+    Missing damage cannot be added, so the target is *reported* damage."""
     every_cell = pd.MultiIndex.from_product(
         [sorted(states), range(first_year, last_year + 1), range(1, 13)],
         names=['STATE', 'YEAR', 'MONTH'])
-    total = events.groupby(['STATE', 'YEAR', 'MONTH']).damage_usd.sum() / 1e6
-    return total.reindex(every_cell, fill_value=0).rename('damage_musd').reset_index()
+    g = events.groupby(['STATE', 'YEAR', 'MONTH'])
+    table = pd.DataFrame({'damage_musd': g.damage_usd.sum() / 1e6, 'events': g.size()})
+    return table.reindex(every_cell, fill_value=0).reset_index()
+
+
+def add_history(table):
+    """Inputs known *before* the month starts (no look-ahead):
+        hist_12m      damage in the state over the previous 12 months
+        same_month_ly damage in the same month one year earlier
+        events_12m    number of reported events over the previous 12 months
+    The first 12 months of data have no full history and are dropped."""
+    t = table.sort_values(['STATE', 'YEAR', 'MONTH']).copy()
+    by_state = t.groupby('STATE')
+    t['hist_12m'] = by_state.damage_musd.transform(lambda s: s.shift(1).rolling(12).sum())
+    t['same_month_ly'] = by_state.damage_musd.shift(12)
+    t['events_12m'] = by_state.events.transform(lambda s: s.shift(1).rolling(12).sum())
+    return t.dropna(subset=['hist_12m', 'same_month_ly', 'events_12m']).reset_index(drop=True)
+
+
+Q2_CATEGORIES = ['STATE', 'MONTH']
+Q2_HISTORY = ['hist_12m', 'same_month_ly', 'events_12m']
+Q2_INPUTS = Q2_CATEGORIES + Q2_HISTORY
+TWEEDIE_POWER = 1.5   # between Poisson (1) and gamma (2): exact zeros + skewed positive part
+
+
+def log1p():
+    """log(1 + x): damage history is heavy-tailed."""
+    return FunctionTransformer(np.log1p, feature_names_out='one-to-one')
+
+
+def month_circle(X):
+    """Month as a point on a circle, so December is next to January."""
+    angle = 2 * np.pi * (np.asarray(X, dtype=float)[:, 0] - 1) / 12
+    return np.column_stack([np.sin(angle), np.cos(angle)])
 
 
 class StateMean:
-    """Baseline for Q2: the average monthly damage of the state in the training
-    years, ignoring the month. (A same-state-same-month average was tried first,
-    but with only 1-4 past values it is often exactly 0, and the Tweedie
-    deviance punishes a forecast of 0 very hard when damage does occur.)"""
+    """Baseline: the state's average monthly damage in the training years.
+    (Same state *and* month was tried first: with 1-4 past values it is often
+    exactly 0, and the Tweedie deviance punishes a forecast of 0 very hard.)"""
 
     def fit(self, X, y):
         self.means_ = pd.Series(np.asarray(y)).groupby(X.STATE.values).mean()
@@ -164,67 +128,181 @@ class StateMean:
 
 
 def q2_candidates():
+    """name -> function that returns a fresh, unfitted model.
+    Every model takes the columns Q2_INPUTS and predicts damage in USD millions."""
+    def glm():
+        return Pipeline([
+            ('prep', ColumnTransformer([
+                ('cat', OneHotEncoder(handle_unknown='ignore'), Q2_CATEGORIES),
+                ('hist', Pipeline([('log', log1p()), ('scale', StandardScaler())]), Q2_HISTORY)])),
+            # log E[Y] = state + month + b * log(1 + recent history); Tweedie, power 1.5.
+            # alpha: small L2 penalty so 50 states x 12 months stay estimable (tuned in Part II).
+            ('m', TweedieRegressor(power=TWEEDIE_POWER, link='log', alpha=1e-3, max_iter=5000))])
+
+    def boosting():
+        return Pipeline([
+            ('prep', ColumnTransformer([
+                ('state', OneHotEncoder(handle_unknown='ignore', sparse_output=False), ['STATE']),
+                ('rest', 'passthrough', ['MONTH'] + Q2_HISTORY)])),
+            # Poisson loss: log link, non-negative mean, zeros allowed (scikit-learn has no
+            # Tweedie loss for boosting; Poisson is the closest). Small trees and a slow
+            # learning rate because n is only ~2 400 rows (all tuned in Part II).
+            ('m', HistGradientBoostingRegressor(loss='poisson', learning_rate=0.05, max_iter=300,
+                                                max_leaf_nodes=8, min_samples_leaf=40,
+                                                l2_regularization=1.0, early_stopping=False,
+                                                random_state=SEED))])
+
+    def knn():
+        return Pipeline([
+            ('prep', ColumnTransformer([
+                ('month', FunctionTransformer(month_circle), ['MONTH']),
+                ('hist', log1p(), Q2_HISTORY)])),
+            # Distances need comparable scales -> standardise every input.
+            ('scale', StandardScaler()),
+            # Forecast = average of the k most similar past state-months (same season,
+            # similar recent history). k=25 instead of 5: the target is very noisy.
+            ('m', KNeighborsRegressor(n_neighbors=25))])
+
     return {
-        # Tweedie GLM with a log link: log E[damage] = state effect + month effect.
-        # The Tweedie distribution allows exact zeros and a long right tail.
-        # alpha=0.001 is a light L2 penalty so all 50 states x 12 months are estimable.
-        'champion_tweedie_glm': (Q2_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q2_INPUTS)),
-            ('m', TweedieRegressor(power=TWEEDIE_POWER, link='log', alpha=0.001, max_iter=2000))])),
-        # Gradient boosting with a Poisson loss (non-negative target, zeros allowed).
-        # Many small trees; it can learn state x month interactions the GLM cannot.
-        # Settings are scikit-learn defaults except a smaller learning rate.
-        'challenger_boosting': (Q2_INPUTS, lambda: Pipeline([
-            ('prep', one_hot(Q2_INPUTS, dense=True)),
-            ('m', HistGradientBoostingRegressor(loss='poisson', learning_rate=0.05,
-                                                max_iter=200, random_state=42))])),
-        'naive_state_mean': (Q2_INPUTS, StateMean),
+        'baseline_state_mean': StateMean,
+        'glm_tweedie': glm,
+        'boosting_poisson': boosting,
+        'knn': knn,
     }
 
 
-# ---------------------------------------------------------------------------
-# Q3 Causal (tornado warnings). Data: python tornado_leadtime.py
-#   -> data/tornado_leadtime.csv, one row per NOAA tornado, 2021-2025.
-# Outcome: direct injuries + deaths per tornado (a count -> Poisson).
-# Treatment: warning lead time group: 0 (unwarned), 1-10, 11-20, 21+ minutes.
-# Controls (confounders): EF rating, path length and width, month, local hour,
-# and the forecast office (WFO), because warning practice differs by office.
-# Methods follow Lecture 3, "When the question is causal": design first, a
-# parametric model with valid inference, ML only for nuisance parts (double ML);
-# heterogeneous effects with causal forests (Lecture 2, Wager & Athey 2018).
-# ---------------------------------------------------------------------------
-Q3_TREATMENT = ['LEAD_TIME_BIN']
-Q3_CATEGORIES = ['TOR_F_SCALE', 'MONTH_NAME', 'HOUR', 'WFO']
-Q3_NUMBERS = ['log_length', 'log_width']     # log(1 + miles), log(1 + yards)
+# ===========================================================================
+# Q1 INFERENCE: state effect on P(damage > 0), event level
+# ===========================================================================
+def q1_gee(events):
+    """Logistic GEE: logit P(damage>0) = state + event type + month.
+    - groups = storm episode: events of one storm are correlated, so standard
+      errors are cluster-robust ('sandwich') by episode.
+    - Sum (deviation) coding for STATE: each state coefficient is its difference
+      from the average state, i.e. from the national level.
+    Returns the fitted statsmodels result (coefficients, robust SEs, 95% CIs)."""
+    d = events[events.damage_usd.notna()].copy()
+    d['positive'] = (d.damage_usd > 0).astype(int)
+    d['episode'] = d.YEAR.astype(str) + '_' + d.EPISODE_ID.astype(str)
+    model = smf.gee('positive ~ C(STATE, Sum) + C(EVENT_TYPE) + C(MONTH)', groups='episode', data=d,
+                    family=sm.families.Binomial(), cov_struct=sm.cov_struct.Independence())
+    return model.fit()
 
 
-def q3_inputs(d):
-    """Model inputs for Q3: categories as text, path size on the log scale."""
-    x = d[Q3_TREATMENT + Q3_CATEGORIES].astype(str)
-    x['log_length'] = np.log1p(d.TOR_LENGTH)
-    x['log_width'] = np.log1p(d.TOR_WIDTH)
-    return x
+# Event-level models of the earlier predictive question (P(damage>0) and size of
+# positive damage). Kept because the first Assurance backtest (assure_backtest.py) used them.
+Q1_INPUTS = ['STATE', 'EVENT_TYPE', 'MONTH']
 
 
-def q3_candidates():
-    adjusted = ColumnTransformer([
-        ('cat', OneHotEncoder(handle_unknown='ignore'), Q3_TREATMENT + Q3_CATEGORIES),
-        ('num', 'passthrough', Q3_NUMBERS)])
+class NaiveRate:
+    def fit(self, X, y):
+        self.p_ = float(np.mean(y))
+        return self
+
+    def predict_proba(self, X):
+        p = np.full(len(X), self.p_)
+        return np.column_stack([1 - p, p])
+
+
+class NaiveMedian:
+    def fit(self, X, y):
+        self.m_ = float(np.median(y))
+        return self
+
+    def predict(self, X):
+        return np.full(len(X), self.m_)
+
+
+def q1_part1_candidates():
     return {
-        # Naive: average casualties per lead-time group, no controls. Confounded:
-        # strong tornadoes get longer warnings AND hurt more people.
-        'naive_lead_time_only': lambda: Pipeline([
-            ('prep', one_hot(Q3_TREATMENT)), ('m', PoissonRegressor(alpha=0.0, max_iter=1000))]),
-        # Champion: Poisson regression with controls. exp(coefficient of a lead-time
-        # group) = casualty rate ratio vs unwarned tornadoes of the same strength,
-        # size, month, hour and office (assumes no unmeasured confounders + overlap).
-        # For confidence intervals, refit with statsmodels and cluster by EPISODE_ID.
-        'champion_poisson_adjusted': lambda: Pipeline([
-            ('prep', adjusted), ('m', PoissonRegressor(alpha=1e-4, max_iter=2000))]),
-        # Challenger: double / debiased ML (Lecture 3; Chernozhukov et al. 2018).
-        #   1. predict casualties from the controls with boosting (cross-fitted)
-        #   2. predict lead time from the controls with boosting (cross-fitted)
-        #   3. regress residual 1 on residual 2 -> effect of one extra minute
-        # Extra: a causal forest shows for WHICH tornadoes warnings help most.
-        # Both are added once data/tornado_leadtime.csv exists.
+        'champion_logit_full': (Q1_INPUTS, lambda: Pipeline([
+            ('prep', one_hot(Q1_INPUTS)), ('m', LogisticRegression(C=1.0, max_iter=1000))])),
+        'challenger_logit_type': (['EVENT_TYPE'], lambda: Pipeline([
+            ('prep', one_hot(['EVENT_TYPE'])), ('m', LogisticRegression(C=1.0, max_iter=1000))])),
+        'naive_rate': ([], NaiveRate),
     }
+
+
+def q1_part2_candidates():
+    return {
+        'champion_ridge': (Q1_INPUTS, lambda: Pipeline([
+            ('prep', one_hot(Q1_INPUTS)), ('m', Ridge(alpha=10.0))])),
+        'challenger_lasso': (Q1_INPUTS, lambda: Pipeline([
+            ('prep', one_hot(Q1_INPUTS)), ('m', Lasso(alpha=0.01, max_iter=5000))])),
+        'naive_median': ([], NaiveMedian),
+    }
+
+
+# ===========================================================================
+# Q3 CAUSAL: tornado warning lead time -> injuries + deaths
+# Data: python tornado_leadtime.py -> data/tornado_leadtime.csv
+# ===========================================================================
+Q3_CONTROLS = ('C(TOR_F_SCALE) + C(MONTH_NAME) + C(HOUR) + C(WFO)'
+               ' + np.log1p(TOR_LENGTH) + np.log1p(TOR_WIDTH)')
+
+
+def _clustered(formula, tornadoes):
+    t = tornadoes.dropna(subset=['LEAD_TIME_BIN'])
+    return smf.glm(formula, data=t, family=sm.families.Poisson()).fit(
+        cov_type='cluster', cov_kwds={'groups': pd.factorize(t.EPISODE_ID)[0]})
+
+
+def q3_naive(tornadoes):
+    """Casualties by lead-time group, no controls (confounded by tornado strength)."""
+    return _clustered('CASUALTIES ~ C(LEAD_TIME_BIN)', tornadoes)
+
+
+def q3_poisson(tornadoes):
+    """Main model. exp(coefficient) of a lead-time group = casualty rate ratio vs
+    unwarned tornadoes with the same EF rating, size, month, hour and office.
+    No penalty (a penalty would shrink the effect we want to estimate).
+    Standard errors clustered by episode."""
+    return _clustered(f'CASUALTIES ~ C(LEAD_TIME_BIN) + {Q3_CONTROLS}', tornadoes)
+
+
+def q3_dml(tornadoes, folds=5):
+    """Double / debiased ML (Lecture 3; Chernozhukov et al. 2018), partially linear:
+        casualties = theta * lead_time + g(controls) + error
+    1. predict casualties from the controls (boosting), out of fold
+    2. predict lead time from the controls (boosting), out of fold
+    3. regress residual 1 on residual 2 -> theta = effect of one extra minute
+    Folds keep whole episodes together. Returns theta and its clustered SE."""
+    t = tornadoes.dropna(subset=['lead_time_min']).reset_index(drop=True)
+    X = pd.get_dummies(t[['TOR_F_SCALE', 'MONTH_NAME', 'HOUR', 'WFO']].astype(str), dtype=float)
+    X['log_length'] = np.log1p(t.TOR_LENGTH)
+    X['log_width'] = np.log1p(t.TOR_WIDTH)
+    groups = t.EPISODE_ID.to_numpy()
+    cv = GroupKFold(n_splits=folds)
+
+    def nuisance(loss):
+        return HistGradientBoostingRegressor(loss=loss, max_leaf_nodes=8, learning_rate=0.05,
+                                             max_iter=300, random_state=SEED)
+
+    y_hat = cross_val_predict(nuisance('poisson'), X, t.CASUALTIES, cv=cv, groups=groups)
+    d_hat = cross_val_predict(nuisance('squared_error'), X, t.lead_time_min, cv=cv, groups=groups)
+    fit = sm.OLS(t.CASUALTIES - y_hat, t.lead_time_min - d_hat).fit(
+        cov_type='cluster', cov_kwds={'groups': pd.factorize(groups)[0]})
+    return {'theta': float(fit.params.iloc[0]), 'se': float(fit.bse.iloc[0])}
+
+
+# ===========================================================================
+# Library defaults vs our settings (table in the Model Development report)
+# ===========================================================================
+DEFAULTS = [
+    # (model, setting, library default, our setting, why)
+    ('TweedieRegressor', 'power', '0 (normal)', '1.5', 'zeros + skewed positives; normal allows negative forecasts'),
+    ('TweedieRegressor', 'link', 'auto (identity at power 0)', 'log', 'forecast must be positive; effects multiply'),
+    ('TweedieRegressor', 'alpha (L2)', '1.0', '0.001, tuned', 'alpha = 1 shrinks the 62 effects too hard'),
+    ('TweedieRegressor', 'max_iter', '100', '5000', 'lbfgs needs more steps to converge'),
+    ('HistGradientBoosting', 'loss', 'squared_error', 'poisson', 'squared error chases the few catastrophes'),
+    ('HistGradientBoosting', 'max_leaf_nodes', '31', '8, tuned', 'about 2,400 rows: deep trees overfit'),
+    ('HistGradientBoosting', 'learning_rate, max_iter', '0.1, 100', '0.05, 300, tuned', 'slower, steadier fit'),
+    ('HistGradientBoosting', 'early_stopping', 'auto (off below 10,000 rows)', 'off; trees by time-aware CV',
+     'a random validation split would leak the future'),
+    ('KNeighborsRegressor', 'n_neighbors', '5', '25, tuned', 'average of 5 noisy values is unstable'),
+    ('KNeighborsRegressor', 'input scaling', 'none', 'StandardScaler', 'distances meaningless on mixed scales'),
+    ('LogisticRegression', 'C (L2 penalty)', '1.0', 'no penalty (GEE)', 'a penalty biases coefficients we interpret'),
+    ('PoissonRegressor', 'alpha (L2)', '1.0', 'no penalty (statsmodels GLM)', 'a penalty shrinks the causal effect'),
+    ('statsmodels GLM/GEE', 'standard errors', 'independent rows', 'clustered by episode',
+     'events of one storm are correlated'),
+]
