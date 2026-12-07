@@ -155,7 +155,7 @@ def calibration_slope_intercept(y, p):
     """Logistic recalibration: logit P(y=1) = a + b * logit(p). Unpenalised."""
     p = np.clip(p, 1e-6, 1 - 1e-6)
     z = np.log(p / (1 - p)).reshape(-1, 1)
-    m = LogisticRegression(penalty=None, max_iter=1000).fit(z, y)
+    m = LogisticRegression(C=np.inf, max_iter=1000).fit(z, y)
     return float(m.coef_[0, 0]), float(m.intercept_[0])
 
 

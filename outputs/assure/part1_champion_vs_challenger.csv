@@ -1,0 +1,2 @@
+champion,challenger,mean_ll_champion,mean_ll_challenger,mean_diff,ci_low,ci_high,relative_gain
+champion_logit_full,challenger_logit_type,0.3425620603706886,0.389223521170566,0.046661460799877444,0.04164140168827778,0.05209903503011903,0.11988345580849262

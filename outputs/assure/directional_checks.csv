@@ -1,0 +1,6 @@
+check,cases,share_wrong_way
+P(Tornado) > P(Heat),600,0.0
+P(Tornado) > P(Drought),600,0.0
+P(Thunderstorm Wind) > P(Heat),600,0.0
+P(Thunderstorm Wind) > P(Drought),600,0.0
+"Thunderstorm Wind: P(May) vs P(January), Plains states (report direction)",7,0.0

@@ -22,8 +22,10 @@ import urllib.request
 from pathlib import Path
 
 BASE = 'https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/'
-# One release per year: the 19 Nov 2026 regeneration of every year.
-RELEASES = {year: f'StormEvents_details-ftp_v1.0_d{year}_c20261119.csv' for year in range(2021, 2027)}
+# One pinned release per year: the files used for the Model Assurance report (Dec 2026).
+RELEASE_DATES = {2021: '20260323', 2022: '20260625', 2023: '20260323', 2024: '20260728',
+                 2025: '20261119', 2026: '20261119'}
+RELEASES = {year: f'StormEvents_details-ftp_v1.0_d{year}_c{c}.csv' for year, c in RELEASE_DATES.items()}
 DATA = Path('data')
 CHECKSUMS = DATA / 'checksums.sha256'
 
