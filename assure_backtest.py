@@ -14,8 +14,10 @@ Frozen candidates (specifications and hyperparameters fixed in Develop, never tu
         naive      training median of log1p(damage)
 
 Design: expanding window. For each origin year t the models are refitted on
-2021..t-1 with the fixed hyperparameters and evaluated on year t. 2025 is
-reported separately because its damage fields are still being completed.
+2021..t-1 with the fixed hyperparameters and evaluated on year t
+(t = 2022..2025). 2026 (January-August in the 19 Nov 2026 NOAA release) is the
+final hold-out: never used in Develop, opened once, and compared with the same
+months of earlier years. Keep only one version of each year's file in --data.
 
 The thresholds in TEST_PLAN are the test register. Write them down before the
 first run and do not change them after seeing results.
@@ -39,8 +41,8 @@ from noaa_storm.core import load_details
 
 SEED = 42
 N_BOOT = 500
-HONEST_ORIGINS = [2022, 2023, 2024]
-PROVISIONAL_ORIGINS = [2025]
+HONEST_ORIGINS = [2022, 2023, 2024, 2025]
+PROVISIONAL_ORIGINS = [2026]  # final hold-out, January-August only
 EPS = 1e-15
 
 # ---------------------------------------------------------------------------
@@ -57,7 +59,7 @@ TEST_PLAN = {
             'green': '< 0.01', 'amber': '0.01 to 0.03', 'red': '> 0.03'},
     'T04': {'question': 'Calibration slope (worst year)',
             'green': '0.9 to 1.1', 'amber': '0.8 to 1.2', 'red': 'outside 0.8 to 1.2'},
-    'T05': {'question': 'Stability: T01 skill in every honest test year',
+    'T05': {'question': 'Stability: T01 skill in every backtest year (2022-2025)',
             'green': 'all years green', 'amber': 'one year amber, none red', 'red': 'any year red'},
     'T06': {'question': 'Segment bias (event type top 10 + census region), Holm-corrected, |bias| > 3 pp',
             'green': '0 segments', 'amber': '1 to 2 segments', 'red': '3 or more'},
@@ -203,7 +205,7 @@ def light(value, green, amber, higher_is_better=True):
 # Backtest
 # ---------------------------------------------------------------------------
 def prepare(data):
-    d = load_details(data)
+    d = load_details(data, last_year=max(PROVISIONAL_ORIGINS))
     d['MONTH'] = d['MONTH'].astype(int)
     d['REGION'] = d['STATE'].map(REGION)
     d['GROUP'] = d['YEAR'].astype(str) + '_' + d['EPISODE_ID'].astype(str)
@@ -395,10 +397,10 @@ def main(data, out):
     known = d[d.damage_usd.notna()].copy()
     origins = HONEST_ORIGINS + PROVISIONAL_ORIGINS
     m1, preds = run_part1(known, origins)
-    m1['status'] = np.where(m1.origin.isin(HONEST_ORIGINS), 'honest', 'provisional (2025 incomplete)')
+    m1['status'] = np.where(m1.origin.isin(HONEST_ORIGINS), 'honest', 'final hold-out 2026 (Jan-Aug)')
     m2 = run_part2(d, origins)
     if not m2.empty:
-        m2['status'] = np.where(m2.origin.isin(HONEST_ORIGINS), 'honest', 'provisional (2025 incomplete)')
+        m2['status'] = np.where(m2.origin.isin(HONEST_ORIGINS), 'honest', 'final hold-out 2026 (Jan-Aug)')
     honest_preds = preds[preds.YEAR.isin(HONEST_ORIGINS)]
     comp = paired_comparison(honest_preds)
     seg = segment_bias(honest_preds)

@@ -21,14 +21,14 @@ def damage_usd(value):
     if not m:return np.nan
     return float(m.group(1))*{'':1,'K':1e3,'M':1e6,'B':1e9}[m.group(2)]
 
-def load_details(folder):
+def load_details(folder, first_year=2021, last_year=2025):
     files=sorted(Path(folder).glob('StormEvents_details*.csv'))
     frames=[]
     for f in files:
         d=pd.read_csv(f,usecols=lambda c:c in COLS,low_memory=False)
-        d=d[d.YEAR.between(2021,2025) & d.STATE.isin(STATES)].copy()
+        d=d[d.YEAR.between(first_year,last_year) & d.STATE.isin(STATES)].copy()
         if len(d):frames.append(d)
-    if not frames:raise FileNotFoundError('No NOAA details CSV files for 2021-2025 in data directory')
+    if not frames:raise FileNotFoundError(f'No NOAA details CSV files for {first_year}-{last_year} in data directory')
     d=pd.concat(frames,ignore_index=True)
     if d.EVENT_ID.duplicated().any():raise ValueError('Duplicate EVENT_ID found; check file versions')
     d['MONTH']=d.MONTH_NAME.map(MONTHS)
