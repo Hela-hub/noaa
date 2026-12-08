@@ -5,6 +5,9 @@ Only load the resulting joblib artifact if it was created locally and is trusted
 import argparse
 from pathlib import Path
 import joblib
+# Make src/ importable even if `pip install -e .` did not stick (common on macOS).
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import load_details, features
 from part1_logistic import make_model
 

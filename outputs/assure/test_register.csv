@@ -1,0 +1,9 @@
+id,question,green,amber,red,result,light
+T01,Champion beats naive benchmark (log-loss skill),>= 0.20,0.10 to 0.20,< 0.10,0.3879,green
+T02,Champion vs challenger: paired episode bootstrap of log-loss difference,CI excludes 0 and relative gain >= 1%,"CI excludes 0, gain < 1%",CI includes 0,0.1199,green
+T03,"Calibration in the large, |mean p - observed rate| (worst year)",< 0.01,0.01 to 0.03,> 0.03,0.014,amber
+T04,Calibration slope (worst year),0.9 to 1.1,0.8 to 1.2,outside 0.8 to 1.2,0.9275,green
+T05,Stability: T01 skill in every backtest year (2022-2025),all years green,"one year amber, none red",any year red,"2022:0.421, 2023:0.382, 2024:0.378, 2025:0.374",green
+T06,"Segment bias (event type top 10 + census region), Holm-corrected, |bias| > 3 pp",0 segments,1 to 2 segments,3 or more,0.0,green
+T07,Input drift: PSI of event-type and state mix (worst),< 0.10,0.10 to 0.25,> 0.25,0.2007,amber
+T08,Part 2: Ridge skill vs naive median on squared error of log1p(damage),>= 0.15,0.05 to 0.15,< 0.05,0.3037,green

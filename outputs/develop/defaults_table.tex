@@ -1,0 +1,23 @@
+\begin{table}
+\caption{Library defaults and the settings used here.}
+\label{tab:defaults}
+\begin{tabular}{p{2.7cm}p{2.3cm}p{2.4cm}p{2.5cm}p{4.6cm}}
+\toprule
+Model & Setting & Default & Ours & Why \\
+\midrule
+TweedieRegressor & power & 0 (normal) & 1.5 & zeros + skewed positives; normal allows negative forecasts \\
+TweedieRegressor & link & auto (identity at power 0) & log & forecast must be positive; effects multiply \\
+TweedieRegressor & alpha (L2) & 1.0 & 0.001, tuned & alpha = 1 shrinks the effects about 8-fold (check) \\
+TweedieRegressor & max\_iter & 100 & 5000 & stops before convergence; 150 steps needed (check) \\
+HistGradientBoosting & loss & squared\_error & poisson & squared error chases the few catastrophes \\
+HistGradientBoosting & max\_leaf\_nodes & 31 & 8, tuned & about 2,400 rows: deep trees overfit \\
+HistGradientBoosting & learning\_rate, max\_iter & 0.1, 100 & 0.05, 300, tuned & slower, steadier fit \\
+HistGradientBoosting & early\_stopping & auto (off below 10,000 rows) & off; trees by time-aware CV & a random validation split would leak the future \\
+KNeighborsRegressor & n\_neighbors & 5 & 25, tuned & average of 5 noisy values is unstable \\
+KNeighborsRegressor & input scaling & none & StandardScaler & distances meaningless on mixed scales \\
+LogisticRegression & C (L2 penalty) & 1.0 & no penalty (GEE) & a penalty biases coefficients we interpret \\
+PoissonRegressor & alpha (L2) & 1.0 & no penalty (statsmodels GLM) & a penalty shrinks the causal effect \\
+statsmodels GLM/GEE & standard errors & independent rows & clustered by episode & events of one storm are correlated \\
+\bottomrule
+\end{tabular}
+\end{table}

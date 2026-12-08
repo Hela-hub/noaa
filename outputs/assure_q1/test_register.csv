@@ -1,0 +1,9 @@
+id,question,statistic,green,amber,red,action,result,light
+T01,Champion beats the benchmark,"deviance skill vs state average, all origins",>= 0.20,0.05 to 0.20,< 0.05,red: back to Develop,"-0.20 [-0.47, -0.02]",red
+T02,Is a challenger really better?,"paired deviance difference, bootstrap by origin month, 95% CI",no challenger significantly better,"a challenger better, gain < 5%","a challenger better, gain >= 5%",red: challenger becomes champion,"boosting_poisson: diff -0.91 [-2.51, 0.28]; knn: diff -0.72 [-4.28, 4.14]",green
+T03,Stable over time,share of origin months where champion beats benchmark,>= 70%,50 to 70%,< 50%,amber/red: look for the months that fail,20% of 20 months,red
+T04,Right level each year,"predicted / observed total damage, per test year",0.67 to 1.5,0.5 to 2,outside 0.5 to 2,red: recalibrate the intercept,backtest_2025: 3.50; holdout_2026: 1.20,red
+T05,Right spread,calibration slope: Poisson GLM of y on log forecast,0.8 to 1.2,0.6 to 1.4,outside 0.6 to 1.4,red: forecasts too extreme or too flat,0.47,red
+T06,No region systematically off,regions with predicted / observed outside 0.5 to 2,0,1,2 or more,amber/red: add region x month terms,Midwest: 1.04; Northeast: 37.63; South: 7.71; West: 1.07,red
+T07,Errors not autocorrelated,"Ljung-Box, lag 3, on monthly national Pearson residuals",p >= 0.05,0.01 to 0.05,p < 0.01,red: add a time component,p = 0.64,green
+T08,Reacts in the right direction,more events in last 12 months -> higher forecast; September > January for Gulf states,both hold,one fails,both fail,red: inspect the inputs,events +50% raises forecast in 100% of cases; Sep > Jan in 100% of Gulf states,green

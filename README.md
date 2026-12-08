@@ -8,22 +8,41 @@ A reproducible student project based on NOAA Storm Events **details** data for t
 2. In the integrated terminal:
 
    ```bash
+   # Python 3.11 (see .python-version)
    python -m venv .venv
    # Windows PowerShell: .venv\Scripts\Activate.ps1
    # macOS/Linux: source .venv/bin/activate
-   python -m pip install -e '.[dev]'
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements-lock.txt   # exact, pinned versions
+   python -m pip install -e . --no-deps             # the noaa_storm package itself
    ```
-3. Put the five `StormEvents_details*.csv` files for 2021–2025 into `data/` (see `data/README.md`).
+
+   `pyproject.toml` lists the direct dependencies with minimum versions; `requirements-lock.txt` pins every package (including transitive ones) so results can be reproduced exactly. After changing dependencies, regenerate the lock file with the command at the top of it.
+3. Get the pinned NOAA files for 2021–2026 with `python fetch_data.py` (see `data/README.md`).
 4. Run:
 
    ```bash
+   python problem_definition.py                                 # numbers, figures and tables for the Problem Definition report
    python eda.py --data data --out outputs
+   python develop_candidates.py                                 # Model Development I: checks + defaults table
+   python develop_training.py                                   # Model Development II: tuning and fits (add --q3 once data/tornado_leadtime.csv exists)
+   python tornado_leadtime.py                                   # Q3 data: IEM warning lead times joined to NOAA tornadoes (needs internet once)
    python train.py --data data
+   python assure_q1.py                                          # Model Assurance I: backtest of the Q1 candidates
+   python assure_extra.py                                       # Model Assurance I: winner's curse, Diebold-Mariano, USD errors, Q3 checks
+   python assure_backtest.py --data data --out outputs/assure   # earlier event-level backtest
    streamlit run app.py
    pytest -q
    ```
 
 The four EDA charts and six CSV summaries appear in `outputs/`. The Streamlit app visualizes those charts. The `train.py` model is **exploratory**, not validated for deployment.
+
+## Where the models are
+
+All candidate models (baseline, champion, challenger) for the three research
+questions are defined in `models.py`. `assure_backtest.py` imports them from there.
+
+If you get `No module named 'noaa_storm'`, run `python -m pip install -e . --no-deps` once inside the venv.
 
 ## Two-part model
 

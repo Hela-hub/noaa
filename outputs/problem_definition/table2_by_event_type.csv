@@ -1,0 +1,11 @@
+EVENT_TYPE,Records,Missing (%),Positive (%),Median positive (USD),Total (USD bn)
+Hurricane (Typhoon),148.0,25.0,80.2,14000000.0,29.15
+Wildfire,1755.0,15.8,32.5,400000.0,10.54
+Flash Flood,21081.0,0.0,28.9,10000.0,9.62
+Tornado,8225.0,19.7,54.9,50000.0,5.97
+Storm Surge/Tide,195.0,25.1,24.0,10000000.0,4.98
+Hail,43373.0,33.0,9.0,20000.0,3.65
+Flood,11241.0,0.0,19.6,6000.0,3.06
+Tropical Storm,1237.0,18.4,49.0,25000.0,2.17
+Thunderstorm Wind,96003.0,20.2,53.1,3000.0,1.61
+High Wind,21992.0,27.6,10.6,10000.0,0.5

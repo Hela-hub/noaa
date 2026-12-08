@@ -1,0 +1,5 @@
+model,cv_deviance,params,grid_size,best_on_edge,seconds,cv_skill_vs_baseline
+baseline_state_mean,92.2487535929229,{},,,,0.0
+glm_tweedie,23.85035281595799,"{""alpha"": 3.1622776601683795, ""power"": 1.0}",88.0,m__power,10.4,0.7414560968356787
+boosting_poisson,23.22489688838383,"{""learning_rate"": 0.05, ""max_iter"": 25, ""max_leaf_nodes"": 4, ""min_samples_leaf"": 10}",240.0,no,36.3,0.7482361984979102
+knn,23.819394837668767,"{""n_neighbors"": 600, ""weights"": ""uniform""}",12.0,m__n_neighbors,0.6,0.7417916892104639

@@ -1,0 +1,117 @@
+{
+  "q1_tuning": [
+    {
+      "model": "baseline_state_mean",
+      "cv_deviance": 92.2487535929229,
+      "params": "{}",
+      "grid_size": NaN,
+      "best_on_edge": NaN,
+      "seconds": NaN,
+      "cv_skill_vs_baseline": 0.0
+    },
+    {
+      "model": "glm_tweedie",
+      "cv_deviance": 23.85035281595799,
+      "params": "{\"alpha\": 3.1622776601683795, \"power\": 1.0}",
+      "grid_size": 88.0,
+      "best_on_edge": "m__power",
+      "seconds": 10.4,
+      "cv_skill_vs_baseline": 0.7414560968356787
+    },
+    {
+      "model": "boosting_poisson",
+      "cv_deviance": 23.22489688838383,
+      "params": "{\"learning_rate\": 0.05, \"max_iter\": 25, \"max_leaf_nodes\": 4, \"min_samples_leaf\": 10}",
+      "grid_size": 240.0,
+      "best_on_edge": "no",
+      "seconds": 36.3,
+      "cv_skill_vs_baseline": 0.7482361984979102
+    },
+    {
+      "model": "knn",
+      "cv_deviance": 23.819394837668767,
+      "params": "{\"n_neighbors\": 600, \"weights\": \"uniform\"}",
+      "grid_size": 12.0,
+      "best_on_edge": "m__n_neighbors",
+      "seconds": 0.6,
+      "cv_skill_vs_baseline": 0.7417916892104639
+    }
+  ],
+  "q1_fits": {
+    "glm_tweedie": {
+      "parameters": "66 coefficients",
+      "largest_state_effects": {
+        "cat__STATE_SOUTH DAKOTA": -0.16,
+        "cat__STATE_MONTANA": -0.15,
+        "cat__STATE_HAWAII": 0.73,
+        "cat__STATE_FLORIDA": 2.57
+      },
+      "month_effects": {
+        "cat__MONTH_1": -0.27,
+        "cat__MONTH_2": -0.29,
+        "cat__MONTH_3": -0.22,
+        "cat__MONTH_4": -0.28,
+        "cat__MONTH_5": -0.08,
+        "cat__MONTH_6": -0.25,
+        "cat__MONTH_7": -0.16,
+        "cat__MONTH_8": 0.49,
+        "cat__MONTH_9": 1.65,
+        "cat__MONTH_10": -0.02,
+        "cat__MONTH_11": -0.26,
+        "cat__MONTH_12": -0.32
+      },
+      "history_effects": {
+        "hist__hist_12m": -0.271,
+        "hist__same_month_ly": 0.164,
+        "hist__events_12m": 0.212
+      },
+      "solver": "lbfgs",
+      "tol": 0.0001,
+      "max_iter": 5000,
+      "iterations_used": 25,
+      "convergence_warning": false
+    },
+    "alternative_criterion": {
+      "tweedie_p1.5": {
+        "corr_log_pred_with_tweedie": 0.695,
+        "median_pred_ratio": 1.18,
+        "florida_september_mean_pred": 191.5
+      },
+      "tweedie_p1.8": {
+        "corr_log_pred_with_tweedie": 0.567,
+        "median_pred_ratio": 1.34,
+        "florida_september_mean_pred": 80.1
+      },
+      "squared_error_p0": {
+        "corr_log_pred_with_tweedie": 0.631,
+        "median_pred_ratio": 0.0,
+        "florida_september_mean_pred": 7171.1
+      },
+      "tweedie_chosen": {
+        "florida_september_mean_pred": 1462.3
+      }
+    },
+    "boosting_poisson": {
+      "parameters": "25 trees, up to 4 leaves each",
+      "seed": 42,
+      "early_stopping": false,
+      "max_abs_prediction_difference_across_seeds": 0.0
+    },
+    "knn": {
+      "parameters": "stores 1800 training state-months",
+      "optimizer": "none (exact neighbour search)",
+      "algorithm": "kd_tree"
+    },
+    "baseline_state_mean": {
+      "parameters": "50 state means"
+    }
+  },
+  "q2": {
+    "n_events": 259474,
+    "n_clusters": 38062,
+    "iterations": 1,
+    "converged": true,
+    "median_se_ratio_clustered_vs_naive": 2.72,
+    "seconds": 141.1
+  }
+}

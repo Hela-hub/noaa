@@ -1,0 +1,16 @@
+{
+  "glm_tweedie": {
+    "alpha": 3.1622776601683795,
+    "power": 1.0
+  },
+  "boosting_poisson": {
+    "learning_rate": 0.05,
+    "max_iter": 25,
+    "max_leaf_nodes": 4,
+    "min_samples_leaf": 10
+  },
+  "knn": {
+    "n_neighbors": 600,
+    "weights": "uniform"
+  }
+}

@@ -1,0 +1,2 @@
+# Convenience entry point: installs the pinned environment.
+-r requirements-lock.txt
