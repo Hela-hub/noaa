@@ -78,6 +78,21 @@ def quarterly_folds(table):
             yield train, valid
 
 
+def save_folds(table, path):
+    """Write the validation folds to a file, so anyone can check that every
+    validation quarter lies after its training months (no look-ahead)."""
+    rows = []
+    for i, (train, valid) in enumerate(quarterly_folds(table), 1):
+        tr, va = table.iloc[train], table.iloc[valid]
+        rows.append({'fold': i,
+                     'train_from': f'{tr.YEAR.min()}-{tr[tr.YEAR == tr.YEAR.min()].MONTH.min():02d}',
+                     'train_to': f'{tr.YEAR.max()}-{tr[tr.YEAR == tr.YEAR.max()].MONTH.max():02d}',
+                     'validate_from': f'{va.YEAR.min()}-{va.MONTH.min():02d}',
+                     'validate_to': f'{va.YEAR.max()}-{va.MONTH.max():02d}',
+                     'train_rows': len(tr), 'validation_rows': len(va)})
+    pd.DataFrame(rows).to_csv(path, index=False)
+
+
 # ---------------------------------------------------------------------------
 # Q1 prediction
 # ---------------------------------------------------------------------------
@@ -258,6 +273,7 @@ def main(q3):
     print(f'Q1 training rows: {len(train)} ({TRAIN_YEARS[0]}-{TRAIN_YEARS[1]}); '
           f'scikit-learn {sklearn.__version__}, statsmodels {statsmodels.__version__}')
 
+    save_folds(train, OUT / 'cv_folds.csv')
     summary, chosen, fitted = tune_q1(train)
     cv_curves()
     report = {'q1_tuning': summary.to_dict('records'), 'q1_fits': describe_fits(train, fitted)}
@@ -269,6 +285,7 @@ def main(q3):
 
     if q3:
         report['q3'] = fit_q3()
+        (OUT / 'q3_estimates.json').write_text(json.dumps(report['q3'], indent=2))   # read by app.py
         print('Q3:', json.dumps(report['q3'], indent=1))
 
     (OUT / 'training_report.json').write_text(json.dumps(report, indent=2, default=str))
