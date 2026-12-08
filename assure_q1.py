@@ -9,7 +9,7 @@ Design
     Rolling origin, one month ahead, as the model would be used: for every
     month from January 2025 to August 2026, refit each model on all state-months
     before it and forecast the 50 states for that month.
-        2025         backtest year (never used in Develop)
+        2025         backtest year (not used to fit or tune in Develop)
         2026 Jan-Aug final hold-out (opened once)
     Loss: Tweedie deviance, power 1.5 (the decision loss), forecasts floored at USD 100.
 
