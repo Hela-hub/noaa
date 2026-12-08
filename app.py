@@ -4,7 +4,7 @@ Run (from the project root, after python fetch_data.py):
     streamlit run app.py
 
 Tabs
-    Data (EDA)          what is in the NOAA data: where, when, which hazards
+    Data (EDA)          what is in the NOAA data: where, when, which catastrophes
     Model assumptions   what each model assumes, and whether it holds (with a chart)
     Q1 Damage forecast  next month's property damage per state, map + interval + tuning
     Q2 Recording        which states record damage more often than the national level
@@ -23,9 +23,11 @@ import app_core as core
 
 st.set_page_config(page_title='US Storm Risk Explorer', layout='wide')
 MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-STATUS = {'holds': '🟢 holds', 'partly': '🟡 partly', 'fails': '🔴 does not hold'}
+STATUS = {'holds': '🟢', 'partly': '🟡', 'fails': '🔴'}
 STATES_SHAPES = alt.topo_feature('app/static/us-10m.json', 'states')
 BLUE, RED, GREY = '#2c6fbb', '#d62728', '#8c8c8c'
+CAT_ORDER = ['Hurricanes and tropical storms', 'Floods', 'Wildfires', 'Tornadoes', 'Hail', 'Wind storms', 'Winter weather', 'Other']
+CAT_COLOURS = ['#7b3294', '#2c7bb6', '#e66101', '#d7191c', '#80cdc1', '#fdb863', '#b2abd2', '#bababa']
 
 MODEL_TEXT = {
     'glm_tweedie': ('A regression on the log scale: state effect + month effect + recent history. '
@@ -63,6 +65,27 @@ def fitted(year, month, model):
     return core.fit_for(table(), year, month, model)
 
 
+@st.cache_data(show_spinner='Computing partial residuals...')
+def partial_residuals():
+    return core.partial_residuals(table())
+
+
+@st.cache_data(show_spinner='Fitting boosting and the GLM for the extrapolation check...')
+def extrapolation():
+    return core.extrapolation_curve(table())
+
+
+@st.cache_data(show_spinner='Computing spatial dependence...')
+def spatial():
+    cent = core.load_centroids()
+    known = table()
+    known = known[known.damage_musd.notna() & (known.YEAR <= 2025)]
+    log_mean = np.log10(known.groupby('STATE').damage_musd.mean().clip(lower=0.001) * 1e6)
+    theta = core.q2_effects().set_index('STATE').theta
+    return {'Log mean monthly damage (Q1)': core.morans_i(log_mean, cent),
+            'State effect on recording damage (Q2)': core.morans_i(theta, cent)}
+
+
 @st.cache_data(show_spinner='Loading tornadoes...')
 def tornadoes():
     return core.load_tornadoes()
@@ -74,7 +97,10 @@ def tornadoes():
 def show(chart, title=None, height=300, note=None):
     if title:
         st.markdown(f'**{title}**')
-    st.altair_chart(chart.properties(height=height), width='stretch')
+    if isinstance(chart, alt.HConcatChart):      # panels carry their own size
+        st.altair_chart(chart, width='content')
+    else:
+        st.altair_chart(chart.properties(height=height), width='stretch')
     if note:
         st.caption(note)
 
@@ -141,19 +167,25 @@ with eda:
         show(state_map(by_state, 'events', alt.Scale(scheme='blues'), 'events', ',.0f'),
              'Where are the events? Number of reported events per state', 380)
 
-    order = ['Hurricanes and tropical storms', 'Floods', 'Wildfires', 'Tornadoes', 'Hail', 'Wind storms', 'Winter weather', 'Other']
-    palette = ['#7b3294', '#2c7bb6', '#e66101', '#d7191c', '#80cdc1', '#fdb863', '#b2abd2', '#bababa']
-    by_year = e25.groupby(['YEAR', 'group']).agg(damage=('damage_usd', lambda s: s.sum() / 1e9), events=('EVENT_ID', 'size')).reset_index()
+    order, palette = CAT_ORDER, CAT_COLOURS
+    sample = {2021: '2021 history', 2022: '2022 train', 2023: '2023 train', 2024: '2024 train', 2025: '2025 test'}
+    YEAR_AXIS = alt.Axis(labelAngle=0, labelExpr="split(datum.label, ' ')", labelOverlap=False)
+    by_year = e25.assign(YEAR=e25.YEAR.map(sample)).groupby(['YEAR', 'group']).agg(damage=('damage_usd', lambda s: s.sum() / 1e9), events=('EVENT_ID', 'size')).reset_index()
     colour = alt.Color('group:N', title='Catastrophe', sort=order, scale=alt.Scale(domain=order, range=palette),
                        legend=alt.Legend(labelLimit=260))
     y1, y2 = st.columns(2)
     with y1:
-        show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
+        show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=YEAR_AXIS),
              y=alt.Y('damage:Q', title='USD bn'), color=colour, order=alt.Order('group:N'),
              tooltip=['YEAR', 'group', alt.Tooltip('damage:Q', format='.2f', title='USD bn')]),
-             'Damage per year by type of catastrophe', 320)
+             'Damage per year by type of catastrophe', 320,
+             note='Why does damage drop in 2025, the test year? Hurricanes: USD 16.0bn in 2022, 8.1bn in 2024 '
+                  'and none in 2025. Without hurricanes, 2025 (USD 4.6bn) is close to 2022 (4.7bn) but below 2023 '
+                  '(12.5bn, with the Maui wildfire) and 2024 (7.7bn). It is not a reporting lag: the August and '
+                  'November 2026 NOAA releases give the same 2025 total. 2021 is only used to build the '
+                  'history inputs of 2022; 2026 is kept out.')
     with y2:
-        show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
+        show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=YEAR_AXIS),
              y=alt.Y('events:Q', title='events'), color=colour, order=alt.Order('group:N'),
              tooltip=['YEAR', 'group', 'events']), 'Events per year by type of catastrophe', 320)
 
@@ -184,14 +216,18 @@ with eda:
              tooltip=['EVENT_TYPE', 'events']), 'Which catastrophes are most frequent? (top 12)', 340)
 
     h1, h2 = st.columns(2)
-    positive = sm25[sm25.damage_musd > 0].assign(log10=lambda d: np.log10(d.damage_musd * 1e6))
+    with h1:
+        hist_state = st.selectbox('State', ['All states'] + sorted(core.STATES), key='hist_state')
+    chosen = sm25 if hist_state == 'All states' else sm25[sm25.STATE == hist_state]
+    positive = chosen[chosen.damage_musd > 0].assign(log10=lambda d: np.log10(d.damage_musd * 1e6))
+    median = chosen.damage_musd.median()
     with h1:
         show(alt.Chart(positive).mark_bar(color=GREY).encode(
              x=alt.X('log10:Q', bin=alt.Bin(step=0.5), title='Damage in one state-month, USD (log10: 3 = 1,000, 6 = 1m, 9 = 1bn)'),
              y=alt.Y('count():Q', title='state-months')),
-             'How much damage does one state record in one month?', 320,
-             note=f'Each bar counts state-months (one state in one month). Not shown: {(sm25.damage_musd == 0).sum():,} '
-                  'state-months with no recorded damage. Zeros plus a very long tail are why Q1 uses a Tweedie or '
+             f'How much damage does {"one state" if hist_state == "All states" else hist_state.title()} record in one month?', 280,
+             note=f'Each bar counts state-months (one state in one month). Median: USD {median:,.2f}m. Not shown: '
+                  f'{(chosen.damage_musd == 0).sum():,} of {len(chosen):,} state-months with no recorded damage. Zeros plus a very long tail are why Q1 uses a Tweedie or '
                   'Poisson loss and not ordinary least squares.')
     rec = core.state_recording(ev)
     with h2:
@@ -217,7 +253,73 @@ with eda:
                     'small damages are left blank more often (MNAR), the state effects partly measure recording practice. '
                     'Q3 does not use damage.')
 
+    st.markdown('#### Dependence and data size')
+    st.caption('All on the training years 2022-2024 (autocorrelation and spatial checks on 2022-2025), never on 2026.')
+    corr, vif = core.input_correlation(data)
+    d1, d2 = st.columns(2)
+    with d1:
+        long = corr.reset_index(names='a').melt('a', var_name='b', value_name='r')
+        heat = alt.Chart(long).mark_rect().encode(
+            x=alt.X('a:N', title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y('b:N', title=None),
+            color=alt.Color('r:Q', scale=alt.Scale(scheme='redblue', domain=[-1, 1], reverse=True), title='correlation'))
+        text = alt.Chart(long).mark_text(fontSize=14).encode(x='a:N', y='b:N', text=alt.Text('r:Q', format='.2f'),
+                                                             color=alt.condition('abs(datum.r) > 0.7', alt.value('white'), alt.value('black')))
+        show(heat + text, 'Are the history inputs of Q1 strongly correlated?', 260)
+        st.markdown('**No multicollinearity.** The largest correlation between the three (log) history inputs is '
+                    f'{corr.where(~np.eye(3, dtype=bool)).abs().max().max():.2f}, and the variance inflation factors are '
+                    + ', '.join(f'{v:.2f} ({k})' for k, v in vif.items()) +
+                    '. A VIF above 5 to 10 would be a problem; these are close to 1. The state and month effects are '
+                    'dummies of a balanced grid (every state in every month), so they are not collinear either.')
+    acf, band = core.autocorrelation(data)
+    with d2:
+        bars = alt.Chart(acf).mark_bar(color=BLUE).encode(x=alt.X('lag:O', title='lag (months)', axis=alt.Axis(labelAngle=0)),
+                                                         y=alt.Y('r:Q', title='autocorrelation'), tooltip=[alt.Tooltip('r:Q', format='.2f')])
+        rules = alt.Chart(pd.DataFrame({'y': [band, -band]})).mark_rule(color=GREY, strokeDash=[4, 4]).encode(y='y:Q')
+        show(bars + rules, 'Is there temporal dependence? Autocorrelation of monthly damage', 260,
+             note='Log damage of each state minus its own average, pooled over the 50 states. Dashed: 95% band for no dependence.')
+        st.markdown(f'**Yes.** A month is like the month before (lag 1: {acf.r[0]:.2f}) and like the same month a year '
+                    f'earlier (lag 12: {acf.r[11]:.2f}), and unlike the month half a year away (lag 6: {acf.r[5]:.2f}): that '
+                    'is the season. This is why Q1 uses the recent history and the calendar month as inputs, why the '
+                    'cross-validation is time-ordered and never random, and why the Assurance report uses Newey-West errors.')
+    m = spatial()
+    rows = [{'value': k, "Moran's I": f'{i:.2f}', 'p-value': f'{p:.3f}'} for k, (i, p) in m.items()]
+    sp1, sp2 = st.columns(2)
+    with sp1:
+        st.markdown("**Is there spatial dependence? Moran's I with each state's 5 nearest states**")
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width='stretch')
+        st.markdown("**Yes, moderate.** Neighbouring states are more alike than random pairs, both in how much damage "
+                    "they record and in how often they record it (I = 0 would mean no spatial pattern; p from 999 random "
+                    "reshuffles of the states). Neighbours share storms: one hurricane or tornado outbreak hits several "
+                    "states in the same month. Q1 uses a separate effect for each state, so the levels are covered, but the "
+                    "errors of neighbouring states in the same month are related, and so the 50 errors of one month count "
+                    "as fewer than 50 independent checks. Q2 clusters by storm episode, which covers episodes that cross "
+                    "a state border.")
+    with sp2:
+        st.markdown('**Is there enough data?**')
+        st.markdown('- **For the average (Q1):** 1,800 training state-months (50 states x 36 months) for about 66 GLM '
+                    'coefficients: about 27 rows per coefficient, enough for a stable mean.\n'
+                    '- **For the tail (Q1):** thin. The damage is driven by a few hurricane months, and 2022-2024 hold only '
+                    'about two big hurricane seasons, so state-specific seasons and extreme months are poorly pinned down. '
+                    'This is why the intervals are wide.\n'
+                    '- **For Q2:** 38,062 storm episodes, so the state effects are precise for most states; small states '
+                    '(few events) get wide intervals.\n'
+                    '- **For Q3:** 8,225 tornadoes but few unwarned strong ones, so the effect for violent tornadoes rests '
+                    'on few cases.')
+
 # ---------------------------------------------------------------------------
+NAMES = {'hist_12m': 'damage, last 12 months', 'same_month_ly': 'damage, same month last year', 'events_12m': 'events, last 12 months'}
+
+
+def _facet_partial(points, lines):
+    charts = []
+    for name in points.input.unique():
+        p, l = points[points.input == name], lines[lines.input == name]
+        dots = alt.Chart(p).mark_circle(size=60, color=BLUE).encode(
+            x=alt.X('x:Q', title=NAMES.get(name, name)), y=alt.Y('pr:Q', title='partial residual'))
+        charts.append((dots + alt.Chart(l).mark_line(color=RED).encode(x='x:Q', y='pr:Q')).properties(width=220, height=220))
+    return alt.hconcat(*charts)
+
+
 def chart_for(key):
     """Visual check behind an assumption: (chart, title) or None. Uses 2022-2025, as Model Development I."""
     known = data[data.damage_musd.notna() & (data.YEAR <= 2025)]
@@ -229,9 +331,40 @@ def chart_for(key):
             y=alt.Y('damage_musd:Q', title='Mean damage, USD m (log)', scale=alt.Scale(type='symlog')),
             color=alt.Color('STATE:N', title=None)), 'Each state has its own season'
     if key == 'years':
-        d = known.groupby('YEAR').damage_musd.sum().div(1000).reset_index()
-        return alt.Chart(d).mark_bar(color=RED).encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
-                                                       y=alt.Y('damage_musd:Q', title='USD bn')), 'Damage changes a lot from year to year'
+        e = ev[ev.YEAR.between(2022, 2025)].assign(group=lambda d: core.catastrophe_group(d.EVENT_TYPE))
+        d = e.groupby(['YEAR', 'group']).damage_usd.sum().div(1e9).reset_index()
+        return alt.Chart(d).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
+                                              y=alt.Y('damage_usd:Q', title='USD bn'),
+                                              color=alt.Color('group:N', title='Catastrophe', sort=CAT_ORDER,
+                                                              scale=alt.Scale(domain=CAT_ORDER, range=CAT_COLOURS),
+                                                              legend=alt.Legend(labelLimit=260)),
+                                              tooltip=['YEAR', 'group', alt.Tooltip('damage_usd:Q', format='.2f', title='USD bn')]), \
+            'Damage changes a lot from year to year, mostly through hurricanes'
+    if key == 'partial_residuals':
+        points, lines = partial_residuals()
+        return _facet_partial(points, lines), \
+            'Partial residuals: dots should follow the red line if the input acts log-linearly'
+    if key == 'tweedie_power':
+        d = core.tweedie_power_curve()
+        return alt.Chart(d).mark_line(point=True, color=BLUE).encode(
+            x=alt.X('power:Q', title='Tweedie power p (1 = Poisson, 2 = Gamma)', scale=alt.Scale(domain=[0.95, 1.85]), axis=alt.Axis(values=[1.0, 1.05, 1.1, 1.2, 1.35, 1.5, 1.65, 1.8], format='.2f')),
+            y=alt.Y('best_cv_deviance:Q', title='best CV deviance (lower is better)', scale=alt.Scale(zero=False)),
+            tooltip=['power', alt.Tooltip('best_cv_deviance:Q', format='.2f')]), \
+            'Cross-validated deviance by Tweedie power: the best is p = 1.0, the Poisson case'
+    if key == 'extrapolation':
+        d, top = extrapolation()
+        lines = alt.Chart(d).mark_line().encode(
+            x=alt.X('hist_12m:Q', title='damage in the last 12 months, USD m (log)', scale=alt.Scale(type='log')), y=alt.Y('forecast:Q', title='forecast, USD m'),
+            color=alt.Color('model:N', title=None, legend=alt.Legend(orient='top', labelLimit=260)))
+        rule = alt.Chart(pd.DataFrame({'x': [top]})).mark_rule(color=GREY, strokeDash=[4, 4]).encode(x='x:Q')
+        return lines + rule, \
+            f'Florida, Sep 2024, with the last 12 months moved from 0 to 3x the training maximum (dashed, USD {top:,.0f}m)'
+    if key == 'qq':
+        d = core.normal_qq(core.q2_effects().theta)
+        diag = alt.Chart(pd.DataFrame({'a': [-2.5, 2.5]})).mark_line(color=GREY, strokeDash=[4, 4]).encode(x='a:Q', y='a:Q')
+        pts = alt.Chart(d).mark_circle(size=50, color=BLUE).encode(
+            x=alt.X('normal_quantile:Q', title='normal quantile'), y=alt.Y('state_effect_standardised:Q', title='state effect (standardised)'))
+        return diag + pts, 'Normal Q-Q plot of the 50 state effects: on the dashed line if they are normal'
     if key == 'state_levels':
         d = known.groupby('STATE').damage_musd.mean().clip(lower=0.01).reset_index()
         return state_map(d, 'damage_musd', alt.Scale(type='log', scheme='orangered'), 'USD m'), 'Average monthly damage per state'
@@ -258,30 +391,29 @@ def chart_for(key):
     if key == 'overlap':
         d = (t.dropna(subset=['lead_time_min']).assign(lead=lambda x: x.LEAD_TIME_BIN.astype(str))
              .groupby(['EF_GROUP', 'lead']).size().reset_index(name='tornadoes'))
-        return alt.Chart(d).mark_rect().encode(
+        base = alt.Chart(d).encode(
             x=alt.X('lead:N', sort=core.models.LEAD_TIME_BINS, title='Lead time (min)', axis=alt.Axis(labelAngle=0)),
-            y=alt.Y('EF_GROUP:N', title=None), color='tornadoes:Q', tooltip='tornadoes'), \
+            y=alt.Y('EF_GROUP:N', title=None))
+        cells = base.mark_rect().encode(color=alt.Color('tornadoes:Q', scale=alt.Scale(type='log')), tooltip='tornadoes')
+        return cells + base.mark_text(fontSize=13).encode(text='tornadoes:Q'), \
             'Tornadoes per cell: small cells mean little overlap'
     return None
 
 
 with assumptions:
     st.subheader('Model assumptions: what does each model assume, and does it hold?')
-    st.markdown('This tab is only about **assumptions**. Every model is a simplification of reality, and it can only be '
-                'trusted where its assumptions are close to true. For each question below, each candidate model is shown '
-                'with its equation, then every assumption is checked against the data: '
-                '🟢 holds, 🟡 partly, 🔴 does not hold, with the evidence and, where possible, a chart.')
-    st.markdown('**The three questions**')
-    for text in core.QUESTIONS.values():
-        st.markdown(f'- {text}')
-    question = st.radio('Show the models of', list(core.ASSUMPTIONS), horizontal=True)
+    st.markdown('This tab is only about **assumptions**. For each question, each candidate model is shown, then every '
+                'assumption is checked against the data: 🟢 holds, 🟡 partly, 🔴 does not hold, with the evidence and, '
+                'where possible, a chart.')
+    question = st.radio('Show the models for', list(core.ASSUMPTIONS), horizontal=True)
     st.info(core.QUESTIONS[question])
-    st.caption('Symbols: ' + core.SYMBOLS[question])
     for model_name, rows in core.ASSUMPTIONS[question].items():
         with st.expander(model_name):
             st.latex(core.EQUATIONS[model_name])
+            st.markdown(core.EXPLAIN[model_name])
+            st.markdown('---')
             for text, status, evidence, key in rows:
-                st.markdown(f'**Assumption: {text}** — {STATUS[status]}  \n{evidence}')
+                st.markdown(f'**{STATUS[status]} Assumption: {text}**  \n{evidence}')
                 found = chart_for(key) if key else None
                 if found is not None:
                     show(found[0], found[1], 260)
