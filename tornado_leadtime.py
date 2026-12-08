@@ -32,14 +32,21 @@ Source: https://mesonet.agron.iastate.edu/cow/ (API: /api/1/cow.json)
 import json
 import time
 import urllib.parse
+import ssl
 import urllib.request
 from pathlib import Path
 
+import certifi
 import numpy as np
 import pandas as pd
 
+# Make src/ importable even if `pip install -e .` did not stick (common on macOS).
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import STATES
 
+# Use certifi's certificates: macOS Python often has none (CERTIFICATE_VERIFY_FAILED).
+SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 DATA = Path('data')
 CACHE = DATA / 'iem_cow'
 OUT = DATA / 'tornado_leadtime.csv'
@@ -95,7 +102,7 @@ def download_cow(wfo, year):
     request = urllib.request.Request(f'{COW_API}?{query}', headers={'User-Agent': 'noaa-student-project'})
     for attempt in range(4):                       # retry a few times, waiting longer each time
         try:
-            with urllib.request.urlopen(request, timeout=120) as response:
+            with urllib.request.urlopen(request, timeout=120, context=SSL_CONTEXT) as response:
                 result = json.loads(response.read())
             path.write_text(json.dumps(result))
             time.sleep(1)                          # be polite to the server

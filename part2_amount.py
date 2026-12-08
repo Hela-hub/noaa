@@ -12,6 +12,9 @@ import matplotlib.pyplot as plt
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import Ridge, Lasso
 from sklearn.metrics import mean_absolute_error, mean_squared_error
+# Make src/ importable even if `pip install -e .` did not stick (common on macOS).
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import load_details, features, encoder
 
 def main(data, out):

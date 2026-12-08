@@ -19,6 +19,9 @@ from sklearn.metrics import (roc_auc_score, average_precision_score, brier_score
                              balanced_accuracy_score)
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.calibration import calibration_curve
+# Make src/ importable even if `pip install -e .` did not stick (common on macOS).
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import load_details, features, FEATURES
 
 

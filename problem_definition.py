@@ -20,6 +20,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+# Make src/ importable even if `pip install -e .` did not stick (common on macOS).
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import STATES, damage_usd
 
 DATA = Path('data')

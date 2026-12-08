@@ -18,14 +18,19 @@ import hashlib
 import re
 import shutil
 import sys
+import ssl
 import urllib.request
 from pathlib import Path
+
+import certifi
 
 BASE = 'https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/'
 # One pinned release per year: the files used for the Model Assurance report (Dec 2026).
 RELEASE_DATES = {2021: '20260323', 2022: '20260625', 2023: '20260323', 2024: '20260728',
                  2025: '20261119', 2026: '20261119'}
 RELEASES = {year: f'StormEvents_details-ftp_v1.0_d{year}_c{c}.csv' for year, c in RELEASE_DATES.items()}
+# Use certifi's certificates: macOS Python often has none (CERTIFICATE_VERIFY_FAILED).
+SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 DATA = Path('data')
 CHECKSUMS = DATA / 'checksums.sha256'
 
@@ -64,7 +69,7 @@ def download(name):
     url = BASE + name + '.gz'
     gz = DATA / (name + '.gz')
     print(f'Downloading {url}')
-    with urllib.request.urlopen(url, timeout=300) as r, open(gz, 'wb') as f:
+    with urllib.request.urlopen(url, timeout=300, context=SSL_CONTEXT) as r, open(gz, 'wb') as f:
         shutil.copyfileobj(r, f)
     with gzip.open(gz, 'rb') as src, open(DATA / name, 'wb') as dst:
         shutil.copyfileobj(src, dst)

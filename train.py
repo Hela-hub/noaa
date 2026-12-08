@@ -5,6 +5,9 @@ import pandas as pd
 import numpy as np
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.metrics import mean_absolute_error,roc_auc_score,brier_score_loss
+# Make src/ importable even if `pip install -e .` did not stick (common on macOS).
+import sys
+sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import load_details,TwoPartModel
 
 def main(folder):
