@@ -269,6 +269,7 @@ def main(q3):
 
     if q3:
         report['q3'] = fit_q3()
+        (OUT / 'q3_estimates.json').write_text(json.dumps(report['q3'], indent=2))   # read by app.py
         print('Q3:', json.dumps(report['q3'], indent=1))
 
     (OUT / 'training_report.json').write_text(json.dumps(report, indent=2, default=str))

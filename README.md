@@ -31,7 +31,7 @@ A reproducible student project based on NOAA Storm Events **details** data for t
    python assure_q1.py                                          # Model Assurance I: backtest of the Q1 candidates
    python assure_extra.py                                       # Model Assurance I: winner's curse, Diebold-Mariano, USD errors, Q3 checks
    python assure_backtest.py --data data --out outputs/assure   # earlier event-level backtest
-   streamlit run app.py
+   streamlit run app.py                                         # the app: Q1 forecast, Q2 states, Q3 warnings, assumptions (old app: app_old.py)
    pytest -q
    ```
 

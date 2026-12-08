@@ -1,0 +1,55 @@
+{
+  "naive": {
+    "C(LEAD_TIME_BIN)[T.1-10]": {
+      "rate_ratio": 2.68,
+      "ci": [
+        1.45,
+        4.98
+      ]
+    },
+    "C(LEAD_TIME_BIN)[T.11-20]": {
+      "rate_ratio": 6.83,
+      "ci": [
+        3.33,
+        13.99
+      ]
+    },
+    "C(LEAD_TIME_BIN)[T.21+]": {
+      "rate_ratio": 6.08,
+      "ci": [
+        3.15,
+        11.76
+      ]
+    },
+    "converged": true
+  },
+  "poisson_adjusted": {
+    "C(LEAD_TIME_BIN)[T.1-10]": {
+      "rate_ratio": 0.76,
+      "ci": [
+        0.47,
+        1.23
+      ]
+    },
+    "C(LEAD_TIME_BIN)[T.11-20]": {
+      "rate_ratio": 0.95,
+      "ci": [
+        0.57,
+        1.56
+      ]
+    },
+    "C(LEAD_TIME_BIN)[T.21+]": {
+      "rate_ratio": 0.67,
+      "ci": [
+        0.41,
+        1.08
+      ]
+    },
+    "converged": true
+  },
+  "dml_per_minute": {
+    "theta": -0.010100547160301841,
+    "se": 0.0041186079819336505
+  },
+  "n_tornadoes": 7000
+}

@@ -1,0 +1,198 @@
+"""The logic behind app.py, kept free of Streamlit so it can be tested.
+
+Q1  forecast(): one state, one month, one model -> forecast with an 80% interval.
+    The model is refitted on all months *before* the forecast month (as in the
+    Assurance backtest), so the app and assure_q1.py give the same numbers.
+Q2  state effects from Model Development II (saved table).
+Q3  lead-time effect from Model Development II / Assurance I (saved estimates).
+ASSUMPTIONS: per model, what it assumes and whether that holds (Model Development I).
+"""
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'src'))   # src/ without pip install
+import models
+from noaa_storm.core import STATES, load_details
+
+ROOT = Path(__file__).resolve().parent
+PREDICTIONS = ROOT / 'outputs/assure_q1/predictions.csv'      # backtest forecasts (assure_q1.py)
+Q2_TABLE = ROOT / 'outputs/develop/q2_state_effects.csv'
+Q3_ESTIMATES = ROOT / 'outputs/develop/q3_estimates.json'
+Q3_CHECKS = ROOT / 'outputs/assure_q1/extra_q3_checks.json'
+
+LAST_DATA = (2026, 8)          # NOAA release of 19 Nov 2026 covers January-August 2026
+FIRST_FORECAST = (2023, 1)     # at least one full year of training rows before a forecast
+LEVEL = 0.80                   # interval level
+
+MODEL_LABELS = {
+    'baseline_state_mean': 'State average (benchmark, best in the backtest)',
+    'glm_tweedie': 'Tweedie GLM (champion in Develop, failed Assurance)',
+    'boosting_poisson': 'Gradient boosting (challenger)',
+    'knn': 'k-nearest neighbours (challenger)',
+}
+
+
+# ---------------------------------------------------------------------------
+# Q1 data
+# ---------------------------------------------------------------------------
+def month_index(year, month):
+    return year * 12 + month
+
+
+def build_table(events, last=LAST_DATA):
+    """State x month table with the history inputs, up to `last`, plus one extra
+    month after it whose damage is unknown (NaN): that is the month the app can
+    still forecast. History inputs only use earlier months (models.add_history)."""
+    raw = models.state_month_table(events, STATES, 2021, last[0])
+    raw = raw[month_index(raw.YEAR, raw.MONTH) <= month_index(*last)]
+    year, month = (last[0] + 1, 1) if last[1] == 12 else (last[0], last[1] + 1)
+    future = pd.DataFrame({'STATE': sorted(STATES), 'YEAR': year, 'MONTH': month,
+                           'damage_musd': np.nan, 'events': np.nan})
+    return models.add_history(pd.concat([raw, future], ignore_index=True))
+
+
+def load_table(folder='data'):
+    return build_table(load_details(folder, last_year=LAST_DATA[0]))
+
+
+# ---------------------------------------------------------------------------
+# Q1 forecast
+# ---------------------------------------------------------------------------
+def check_request(table, state, year, month, model):
+    """Refuse requests the model cannot answer honestly (raise ValueError)."""
+    if model not in MODEL_LABELS:
+        raise ValueError(f'Unknown model {model!r}. Choose one of {list(MODEL_LABELS)}.')
+    if state not in set(table.STATE):
+        raise ValueError(f'Unknown state {state!r}: the model has only seen the 50 US states.')
+    if not (isinstance(year, (int, np.integer)) and isinstance(month, (int, np.integer)) and 1 <= month <= 12):
+        raise ValueError('Year and month must be whole numbers, month between 1 and 12.')
+    last = int(month_index(table.YEAR, table.MONTH).max())
+    if month_index(year, month) > last:
+        raise ValueError('Too far ahead: the inputs for that month are not known yet. '
+                         'The model forecasts one month ahead of the latest data only.')
+    if month_index(year, month) < month_index(*FIRST_FORECAST):
+        raise ValueError('Too early: the model needs at least a full year of training months '
+                         f'before the forecast month (first possible: {FIRST_FORECAST[1]}/{FIRST_FORECAST[0]}).')
+
+
+def fit_for(table, year, month, model):
+    """Fit `model` on every month before (year, month): nothing from the forecast
+    month or later is used (the same rule as the Assurance backtest)."""
+    t = month_index(table.YEAR, table.MONTH)
+    train = table[(t < month_index(year, month)) & table.damage_musd.notna()]
+    return models.q1_candidates()[model]().fit(train, train.damage_musd)
+
+
+def interval_ratios(model, predictions=PREDICTIONS, level=LEVEL):
+    """Empirical interval: the 10% and 90% quantiles of observed / forecast in the
+    2025 backtest. The 2026 hold-out is kept to check the coverage."""
+    p = pd.read_csv(predictions)
+    cal = p[p.YEAR == 2025]
+    ratio = cal.damage_musd / cal[model].clip(lower=1e-4)
+    a = (1 - level) / 2
+    return float(ratio.quantile(a)), float(ratio.quantile(1 - a))
+
+
+def coverage(model, predictions=PREDICTIONS, level=LEVEL):
+    """Share of 2026 hold-out state-months inside the interval (should be about 80%)."""
+    lo, hi = interval_ratios(model, predictions, level)
+    p = pd.read_csv(predictions)
+    test = p[p.YEAR == 2026]
+    return float(((test.damage_musd >= lo * test[model]) & (test.damage_musd <= hi * test[model])).mean())
+
+
+def forecast(table, state, year, month, model='baseline_state_mean', fitted=None):
+    """Forecast (USD millions) for one state and month, with an 80% interval.
+    `fitted` lets the app reuse a model fitted for the same month."""
+    check_request(table, state, year, month, model)
+    row = table[(table.STATE == state) & (table.YEAR == year) & (table.MONTH == month)]
+    fitted = fitted or fit_for(table, year, month, model)
+    point = float(fitted.predict(row)[0])
+    lo, hi = interval_ratios(model)
+    observed = row.damage_musd.iloc[0]
+    return {'state': state, 'year': year, 'month': month, 'model': model,
+            'forecast_musd': point, 'low_musd': lo * point, 'high_musd': hi * point,
+            'observed_musd': None if pd.isna(observed) else float(observed),
+            'inputs': row[models.Q1_HISTORY].iloc[0].to_dict()}
+
+
+# ---------------------------------------------------------------------------
+# Q2 and Q3 (saved results)
+# ---------------------------------------------------------------------------
+def q2_effects():
+    t = pd.read_csv(Q2_TABLE).rename(columns={'Unnamed: 0': 'STATE', '0': 'STATE'})
+    return t.sort_values('theta').reset_index(drop=True)
+
+
+def q3_estimates():
+    est = json.loads(Q3_ESTIMATES.read_text())
+    checks = json.loads(Q3_CHECKS.read_text()) if Q3_CHECKS.exists() else {}
+    return est, checks
+
+
+def q3_effect(minutes, checks):
+    """Relative change in casualties (%) for `minutes` more lead time, with 95% CI,
+    from the Poisson GLM (lead time in minutes) and from DML."""
+    if not 0 <= minutes <= 60:
+        raise ValueError('Lead time change must be between 0 and 60 minutes (the range of the data).')
+    pct, lo, hi = checks['poisson_pct_per_min']
+    poisson = [100 * ((1 + v / 100) ** minutes - 1) for v in (pct, lo, hi)]
+    dml = [v * minutes for v in checks['dml_pct_per_min']]
+    return {'poisson_pct': poisson, 'dml_pct': dml}
+
+
+# ---------------------------------------------------------------------------
+# Assumptions (Model Development I), shown in the app per model
+# status: 'holds', 'partly', 'fails'
+# ---------------------------------------------------------------------------
+ASSUMPTIONS = {
+    'Q1 prediction': {
+        'State average (benchmark)': [
+            ('A state has a fixed damage level', 'partly', 'The state explains much of the level.', 'state_levels'),
+            ('No season', 'fails', "Florida peaks in September, Kansas in April.", 'season'),
+            ('No change over time', 'fails', 'USD 4.6bn in 2025 vs 20.7bn in 2022.', 'years'),
+        ],
+        'Tweedie GLM (champion)': [
+            ('Same seasonal shape in every state', 'fails', 'Florida peaks in September, Kansas in April.', 'season'),
+            ('Variance grows like mean^p, 1 < p < 2', 'partly', 'Slope of log variance on log mean across states: about 2.', 'variance_mean'),
+            ('History acts log-linearly', 'partly', 'Plausible; not yet checked with partial residuals.', None),
+            ('Future resembles the past', 'fails', '2025 was unusually calm; the backtest overpredicted 2025 3.5 times.', 'years'),
+        ],
+        'Gradient boosting (challenger)': [
+            ('Enough data to learn interactions', 'partly', '2,400 rows are few for trees.', None),
+            ('Poisson loss close enough to Tweedie', 'holds', 'Same log link; heavy tails weighted less well.', None),
+            ('No extrapolation needed', 'fails', 'A record month lies outside the training range; trees stay flat.', 'years'),
+        ],
+        'k-nearest neighbours (challenger)': [
+            ('Similar inputs give similar damage', 'partly', 'Neighbours share season and history, not the hazard.', None),
+            ('Few, well-scaled inputs', 'holds', 'Five standardised inputs.', None),
+            ('Dense data near new cases', 'fails', 'Few catastrophe months to learn from.', 'years'),
+        ],
+    },
+    'Q2 inference': {
+        'Logistic GEE (main model)': [
+            ('Additive on the logit scale', 'partly', 'The state effect is an average over its hazard mix.', None),
+            ('Episodes are independent', 'partly', 'Storms on the same day may be related; SEs clustered by episode.', None),
+            ('Many clusters', 'holds', 'About 38,000 episodes.', None),
+            ('Missing damage ignorable', 'fails', '22% of damage fields missing; up to 70% in some states.', None),
+        ],
+    },
+    'Q3 causal': {
+        'Naive comparison (benchmark)': [
+            ('Groups comparable without controls', 'fails', 'Strong tornadoes get longer warnings and hurt more people.', 'confounding'),
+        ],
+        'Poisson GLM with controls (champion)': [
+            ('No unmeasured confounding', 'partly', 'Population along the path is not measured; robustness value 2.9%.', 'confounding'),
+            ('Overlap', 'partly', 'Few unwarned strong (EF3+) tornadoes.', 'overlap'),
+            ('Variance = mean', 'fails', 'Most tornadoes have 0 casualties, a few many; clustered SEs used.', None),
+        ],
+        'Double ML (challenger)': [
+            ('Nuisance models predict well', 'partly', 'Boosting handles nonlinear controls.', None),
+            ('Same effect for every minute and tornado', 'partly', 'Likely larger for strong tornadoes.', None),
+        ],
+    },
+}
