@@ -1,0 +1,9 @@
+id,question,statistic,green,amber,red,action
+T01,Champion beats the benchmark,"deviance skill vs state average, all origins",>= 0.20,0.05 to 0.20,< 0.05,red: back to Develop
+T02,Is a challenger really better?,"paired deviance difference, bootstrap by origin month, 95% CI",no challenger significantly better,"a challenger better, gain < 5%","a challenger better, gain >= 5%",red: challenger becomes champion
+T03,Stable over time,share of origin months where champion beats benchmark,>= 70%,50 to 70%,< 50%,amber/red: look for the months that fail
+T04,Right level each year,"predicted / observed total damage, per test year",0.67 to 1.5,0.5 to 2,outside 0.5 to 2,red: recalibrate the intercept
+T05,Right spread,calibration slope: Poisson GLM of y on log forecast,0.8 to 1.2,0.6 to 1.4,outside 0.6 to 1.4,red: forecasts too extreme or too flat
+T06,No region systematically off,regions with predicted / observed outside 0.5 to 2,0,1,2 or more,amber/red: add region x month terms
+T07,Errors not autocorrelated,"Ljung-Box, lag 3, on monthly national Pearson residuals",p >= 0.05,0.01 to 0.05,p < 0.01,red: add a time component
+T08,Reacts in the right direction,more events in last 12 months -> higher forecast; September > January for Gulf states,both hold,one fails,both fail,red: inspect the inputs

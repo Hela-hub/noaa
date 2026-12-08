@@ -28,7 +28,8 @@ A reproducible student project based on NOAA Storm Events **details** data for t
    python develop_training.py                                   # Model Development II: tuning and fits (add --q3 once data/tornado_leadtime.csv exists)
    python tornado_leadtime.py                                   # Q3 data: IEM warning lead times joined to NOAA tornadoes (needs internet once)
    python train.py --data data
-   python assure_backtest.py --data data --out outputs/assure   # Model Assurance I backtest
+   python assure_q1.py                                          # Model Assurance I: backtest of the Q1 candidates
+   python assure_backtest.py --data data --out outputs/assure   # earlier event-level backtest
    streamlit run app.py
    pytest -q
    ```
