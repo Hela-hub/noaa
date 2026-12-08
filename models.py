@@ -249,6 +249,17 @@ Q3_CONTROLS = ('C(TOR_F_SCALE) + C(MONTH_NAME) + C(HOUR) + C(WFO)'
                ' + np.log1p(TOR_LENGTH) + np.log1p(TOR_WIDTH)')
 
 
+LEAD_TIME_BINS = ['0 (unwarned)', '1-10', '11-20', '21+']
+
+
+def lead_time_bin(minutes):
+    """Lead-time group from minutes: 0 = no lead time (unwarned, or warned at the
+    moment of the report), then 1-10, 11-20 and 21+ minutes. Missing stays missing."""
+    m = pd.Series(minutes, dtype=float)
+    groups = np.select([m <= 0, m <= 10, m <= 20, m > 20], LEAD_TIME_BINS, default='')
+    return pd.Categorical(np.where(m.isna(), None, groups), categories=LEAD_TIME_BINS)
+
+
 def _clustered(formula, tornadoes):
     t = tornadoes.dropna(subset=['LEAD_TIME_BIN'])
     return smf.glm(formula, data=t, family=sm.families.Poisson()).fit(

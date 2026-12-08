@@ -44,6 +44,7 @@ import pandas as pd
 import sys
 sys.path.insert(0, str(__import__('pathlib').Path(__file__).resolve().parent / 'src'))
 from noaa_storm.core import STATES
+from models import lead_time_bin
 
 # Use certifi's certificates: macOS Python often has none (CERTIFICATE_VERIFY_FAILED).
 SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
@@ -167,7 +168,9 @@ def match(tornadoes, reports):
     pairs = pairs[in_time & (dist <= BUFFER_KM)]
 
     # Earliest matched report per tornado.
-    first = pairs.sort_values('valid').groupby('EVENT_ID').first()
+    # drop_duplicates keeps whole rows (groupby.first() would mix columns of
+    # different reports when a value is missing).
+    first = pairs.sort_values('valid').drop_duplicates('EVENT_ID').set_index('EVENT_ID')
     summary = pd.DataFrame({
         'n_reports_matched': pairs.groupby('EVENT_ID').size(),
         'warned': first.warned.astype(bool),
@@ -176,8 +179,7 @@ def match(tornadoes, reports):
     out = tornadoes.merge(summary, left_on='EVENT_ID', right_index=True, how='left')
     out['n_reports_matched'] = out.n_reports_matched.fillna(0).astype(int)
     # Lead-time groups used by the models in models.py (Q3).
-    out['LEAD_TIME_BIN'] = pd.cut(out.lead_time_min, [-0.1, 0, 10, 20, np.inf],
-                                  labels=['0 (unwarned)', '1-10', '11-20', '21+'])
+    out['LEAD_TIME_BIN'] = lead_time_bin(out.lead_time_min.to_numpy())
     return out
 
 

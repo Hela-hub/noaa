@@ -232,8 +232,8 @@ def fit_q2(events):
 
 def fit_q3():
     tornadoes = pd.read_csv('data/tornado_leadtime.csv')
-    tornadoes['LEAD_TIME_BIN'] = pd.Categorical(tornadoes.LEAD_TIME_BIN,
-                                                ['0 (unwarned)', '1-10', '11-20', '21+'])
+    # Groups are always rebuilt from the minutes, so they can never disagree with them.
+    tornadoes['LEAD_TIME_BIN'] = models.lead_time_bin(tornadoes.lead_time_min)
     tornadoes = tornadoes.dropna(subset=['LEAD_TIME_BIN', 'TOR_LENGTH', 'TOR_WIDTH'])
     out = {}
     for label, fn in [('naive', models.q3_naive), ('poisson_adjusted', models.q3_poisson)]:
