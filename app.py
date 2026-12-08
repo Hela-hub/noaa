@@ -457,12 +457,17 @@ with q1:
     result = core.forecast(data, state, year, month, model, fitted=fit)
     a, b, c = st.columns(3)
     a.metric(f'Forecast, {state.title()}', f"USD {result['forecast_musd']:,.1f}m")
-    b.metric('80% interval', f"{result['low_musd']:,.1f} to {result['high_musd']:,.1f}m",
-             help='8 in 10 months should fall in this range. Lower end 0: one in four state-months has no damage at all.')
+    lo, hi = result['low_musd'], result['high_musd']
+    b.metric('8 in 10 months', f"USD {lo:,.1f} to {hi:,.1f}m",
+             help='The 80% interval: 1 month in 10 should come in below it and 1 in 10 above it.')
     c.metric('What happened', 'not published yet' if result['observed_musd'] is None else f"USD {result['observed_musd']:,.1f}m")
-    if result['high_musd'] < result['forecast_musd']:
-        st.caption('The interval lies below the forecast: in 2025 most months came in lower than this model forecast, '
-                   'and the interval is built from those 2025 errors.')
+    st.caption(f'**8 in 10 months: USD {lo:,.1f} to {hi:,.1f}m; 1 in 10 months exceeds {hi:,.1f}m**, sometimes by far '
+               '(one hurricane). How it is built: in the 2025 backtest, actual damage was compared with the forecast month by '
+               'month; the 10% and 90% of that ratio set the range. The lower end is 0 when more than 1 in 10 months recorded no '
+               'damage. The range lies below the forecast because the forecast is an average, pulled up by a few huge months, '
+               f'so most ordinary months land well below it. Check on 2026 (never used to build it): {core.coverage(model):.0%} '
+               'of state-months fell inside. Caveat: 2025 had no hurricane damage, so in a big hurricane season the upper end is '
+               'probably too low.')
 
     log_scale = st.toggle('Log scale', value=True)
     y_scale = alt.Scale(type='symlog') if log_scale else alt.Scale()
