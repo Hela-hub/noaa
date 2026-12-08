@@ -42,9 +42,35 @@ FIPS = {
     'WISCONSIN': 55, 'WYOMING': 56,
 }
 
+ABBREV = {
+    'ALABAMA': 'AL', 'ALASKA': 'AK', 'ARIZONA': 'AZ', 'ARKANSAS': 'AR', 'CALIFORNIA': 'CA', 'COLORADO': 'CO',
+    'CONNECTICUT': 'CT', 'DELAWARE': 'DE', 'FLORIDA': 'FL', 'GEORGIA': 'GA', 'HAWAII': 'HI', 'IDAHO': 'ID',
+    'ILLINOIS': 'IL', 'INDIANA': 'IN', 'IOWA': 'IA', 'KANSAS': 'KS', 'KENTUCKY': 'KY', 'LOUISIANA': 'LA',
+    'MAINE': 'ME', 'MARYLAND': 'MD', 'MASSACHUSETTS': 'MA', 'MICHIGAN': 'MI', 'MINNESOTA': 'MN',
+    'MISSISSIPPI': 'MS', 'MISSOURI': 'MO', 'MONTANA': 'MT', 'NEBRASKA': 'NE', 'NEVADA': 'NV',
+    'NEW HAMPSHIRE': 'NH', 'NEW JERSEY': 'NJ', 'NEW MEXICO': 'NM', 'NEW YORK': 'NY', 'NORTH CAROLINA': 'NC',
+    'NORTH DAKOTA': 'ND', 'OHIO': 'OH', 'OKLAHOMA': 'OK', 'OREGON': 'OR', 'PENNSYLVANIA': 'PA',
+    'RHODE ISLAND': 'RI', 'SOUTH CAROLINA': 'SC', 'SOUTH DAKOTA': 'SD', 'TENNESSEE': 'TN', 'TEXAS': 'TX',
+    'UTAH': 'UT', 'VERMONT': 'VT', 'VIRGINIA': 'VA', 'WASHINGTON': 'WA', 'WEST VIRGINIA': 'WV',
+    'WISCONSIN': 'WI', 'WYOMING': 'WY',
+}
+# Tile-grid map: every state one equal square (column, row), roughly in its place.
+TILES = {
+    'AK': (0, 0), 'ME': (11, 0), 'VT': (10, 1), 'NH': (11, 1),
+    'WA': (1, 2), 'ID': (2, 2), 'MT': (3, 2), 'ND': (4, 2), 'MN': (5, 2), 'IL': (6, 2), 'WI': (7, 2),
+    'MI': (8, 2), 'NY': (9, 2), 'RI': (10, 2), 'MA': (11, 2),
+    'OR': (1, 3), 'NV': (2, 3), 'WY': (3, 3), 'SD': (4, 3), 'IA': (5, 3), 'IN': (6, 3), 'OH': (7, 3),
+    'PA': (8, 3), 'NJ': (9, 3), 'CT': (10, 3),
+    'CA': (1, 4), 'UT': (2, 4), 'CO': (3, 4), 'NE': (4, 4), 'MO': (5, 4), 'KY': (6, 4), 'WV': (7, 4),
+    'VA': (8, 4), 'MD': (9, 4), 'DE': (10, 4),
+    'AZ': (2, 5), 'NM': (3, 5), 'KS': (4, 5), 'AR': (5, 5), 'TN': (6, 5), 'NC': (7, 5), 'SC': (8, 5),
+    'OK': (4, 6), 'LA': (5, 6), 'MS': (6, 6), 'AL': (7, 6), 'GA': (8, 6),
+    'HI': (0, 7), 'TX': (4, 7), 'FL': (9, 7),
+}
+
 MODEL_LABELS = {
-    'baseline_state_mean': 'State average (benchmark, best in the backtest)',
-    'glm_tweedie': 'Tweedie GLM (champion in Develop, failed Assurance)',
+    'glm_tweedie': 'Tweedie GLM (champion)',
+    'baseline_state_mean': 'State average (benchmark)',
     'boosting_poisson': 'Gradient boosting (challenger)',
     'knn': 'k-nearest neighbours (challenger)',
 }
@@ -69,8 +95,25 @@ def build_table(events, last=LAST_DATA):
     return models.add_history(pd.concat([raw, future], ignore_index=True))
 
 
-def load_table(folder='data'):
-    return build_table(load_details(folder, last_year=LAST_DATA[0]))
+def load_events(folder='data'):
+    """All NOAA events 2021 to the last published month (one row per event)."""
+    e = load_details(folder, last_year=LAST_DATA[0])
+    return e[month_index(e.YEAR, e.MONTH) <= month_index(*LAST_DATA)].reset_index(drop=True)
+
+
+def load_table(folder='data', events=None):
+    return build_table(load_details(folder, last_year=LAST_DATA[0]) if events is None else events)
+
+
+def state_recording(events):
+    """Per state, 2021-2025 (the Q2 sample): events, share with the damage field
+    left blank, and share with positive damage among events where it was filled in."""
+    e = events[events.YEAR <= 2025]
+    g = e.groupby('STATE')
+    out = pd.DataFrame({'events': g.size(),
+                        'missing_share': g.damage_usd.apply(lambda s: s.isna().mean()),
+                        'positive_share': g.damage_usd.apply(lambda s: (s.dropna() > 0).mean())})
+    return out.reset_index()
 
 
 # ---------------------------------------------------------------------------
