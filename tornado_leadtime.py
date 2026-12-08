@@ -66,8 +66,11 @@ def to_utc(local_text, timezone):
 
 
 def load_tornadoes(folder=DATA):
+    files = sorted(Path(folder).glob('StormEvents_details*.csv'))
+    if not files:  # clear message instead of pandas' "No objects to concatenate"
+        raise FileNotFoundError(f'No StormEvents_details CSVs in {folder}/. Run: python fetch_data.py')
     frames = []
-    for f in sorted(Path(folder).glob('StormEvents_details*.csv')):
+    for f in files:
         d = pd.read_csv(f, usecols=NOAA_COLUMNS, low_memory=False)
         frames.append(d[(d.EVENT_TYPE == 'Tornado') & d.YEAR.isin(YEARS) & d.STATE.isin(STATES)])
     t = pd.concat(frames, ignore_index=True)
