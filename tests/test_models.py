@@ -36,5 +36,8 @@ def test_candidates_predict_non_negative():
     t = add_history(state_month_table(events, ['A', 'B', 'C'], 2021, 2023))   # 72 rows
     t['damage_musd'] = rng.gamma(0.5, 2, len(t)) * rng.integers(0, 2, len(t))
     for name, make in q1_candidates().items():
-        pred = make().fit(t, t.damage_musd).predict(t)
+        model = make()
+        if name == 'knn':
+            model.set_params(m__n_neighbors=10)      # toy data have only 72 rows
+        pred = model.fit(t, t.damage_musd).predict(t)
         assert (pred >= 0).all(), name

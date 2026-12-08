@@ -99,7 +99,16 @@ def add_history(table):
 Q1_CATEGORIES = ['STATE', 'MONTH']
 Q1_HISTORY = ['hist_12m', 'same_month_ly', 'events_12m']
 Q1_INPUTS = Q1_CATEGORIES + Q1_HISTORY
-TWEEDIE_POWER = 1.5   # between Poisson (1) and gamma (2): exact zeros + skewed positive part
+TWEEDIE_POWER = 1.5   # power of the decision loss (Tweedie deviance) used to score every model
+
+# Frozen after tuning in Model Development Part II (develop_training.py, CV on 2022-2024).
+# Part I starting values in brackets.
+TUNED = {
+    'glm_tweedie': {'alpha': 10 ** 0.5, 'power': 1.0},                       # [0.001, 1.5]
+    'boosting_poisson': {'learning_rate': 0.05, 'max_iter': 25,                # [0.05, 300,
+                         'max_leaf_nodes': 4, 'min_samples_leaf': 10},        #  8, 40]
+    'knn': {'n_neighbors': 600, 'weights': 'uniform'},                        # [25, uniform]
+}
 
 
 def log1p():
@@ -135,9 +144,9 @@ def q1_candidates():
             ('prep', ColumnTransformer([
                 ('cat', OneHotEncoder(handle_unknown='ignore'), Q1_CATEGORIES),
                 ('hist', Pipeline([('log', log1p()), ('scale', StandardScaler())]), Q1_HISTORY)])),
-            # log E[Y] = state + month + b * log(1 + recent history); Tweedie, power 1.5.
-            # alpha: small L2 penalty so 50 states x 12 months stay estimable (tuned in Part II).
-            ('m', TweedieRegressor(power=TWEEDIE_POWER, link='log', alpha=1e-3, max_iter=5000))])
+            # log E[Y] = state + month + b * log(1 + recent history), Tweedie family.
+            # Tuned: power 1.0 (Poisson) and a strong L2 penalty alpha = 3.16.
+            ('m', TweedieRegressor(link='log', max_iter=5000, **TUNED['glm_tweedie']))])
 
     def boosting():
         return Pipeline([
@@ -145,12 +154,11 @@ def q1_candidates():
                 ('state', OneHotEncoder(handle_unknown='ignore', sparse_output=False), ['STATE']),
                 ('rest', 'passthrough', ['MONTH'] + Q1_HISTORY)])),
             # Poisson loss: log link, non-negative mean, zeros allowed (scikit-learn has no
-            # Tweedie loss for boosting; Poisson is the closest). Small trees and a slow
-            # learning rate because n is only ~2 400 rows (all tuned in Part II).
-            ('m', HistGradientBoostingRegressor(loss='poisson', learning_rate=0.05, max_iter=300,
-                                                max_leaf_nodes=8, min_samples_leaf=40,
-                                                l2_regularization=1.0, early_stopping=False,
-                                                random_state=SEED))])
+            # Tweedie loss for boosting; Poisson is the closest).
+            # Tuned: 25 trees of at most 4 leaves, learning rate 0.05.
+            ('m', HistGradientBoostingRegressor(loss='poisson', l2_regularization=1.0,
+                                                early_stopping=False, random_state=SEED,
+                                                **TUNED['boosting_poisson']))])
 
     def knn():
         return Pipeline([
@@ -160,8 +168,8 @@ def q1_candidates():
             # Distances need comparable scales -> standardise every input.
             ('scale', StandardScaler()),
             # Forecast = average of the k most similar past state-months (same season,
-            # similar recent history). k=25 instead of 5: the target is very noisy.
-            ('m', KNeighborsRegressor(n_neighbors=25))])
+            # similar recent history). Tuned: k = 600, a very wide neighbourhood.
+            ('m', KNeighborsRegressor(**TUNED['knn']))])
 
     return {
         'baseline_state_mean': StateMean,
