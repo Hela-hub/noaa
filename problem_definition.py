@@ -14,6 +14,7 @@ Libraries used: pandas (tables), numpy (maths), matplotlib (plots).
 """
 from pathlib import Path
 
+import re
 import matplotlib
 matplotlib.use('Agg')            # draw to files, no window needed
 import matplotlib.pyplot as plt
@@ -41,8 +42,10 @@ MONTH_NUMBER = {name: i for i, name in enumerate(
 # 1. Load the data
 # ---------------------------------------------------------------------------
 def load_data(folder=DATA):
-    """Read every details file and return one table with all rows."""
-    files = sorted(Path(folder).glob('StormEvents_details*.csv'))
+    """Read the details files of the estimation years 2021-2025. The 2026 file
+    is never opened here: it is the hold-out of Model Assurance."""
+    files = [f for f in sorted(Path(folder).glob('StormEvents_details*.csv'))
+             if int(re.search(r'_d(\d{4})_c', f.name).group(1)) < HOLDOUT_YEAR]
     if not files:
         raise FileNotFoundError(f'No StormEvents_details CSV files in {folder}/')
     table = pd.concat([pd.read_csv(f, usecols=COLUMNS, low_memory=False) for f in files],
@@ -109,9 +112,6 @@ def report_numbers(all_rows, files, sample, states):
     report('1.2', 'size of the files (MiB)', round(sum(f.stat().st_size for f in files) / 2**20, 1))
     report('1.2', 'rows in all files', len(all_rows))
     report('1.2', 'rows 2021-2025 (all areas)', len(sample))
-    holdout = all_rows[all_rows.YEAR == HOLDOUT_YEAR]
-    report('1.2', 'rows 2026 hold-out (counted only)', len(holdout))
-    report('1.2', 'months in 2026 file', sorted(holdout.MONTH.unique().tolist()))
 
     # 1.3 One row is not one independent observation
     report('1.3', 'distinct events', sample.EVENT_ID.nunique())

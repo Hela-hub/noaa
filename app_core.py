@@ -42,6 +42,24 @@ FIPS = {
     'WISCONSIN': 55, 'WYOMING': 56,
 }
 
+def catastrophe_group(event_type):
+    """NOAA event types grouped into a few kinds of catastrophe (for the EDA)."""
+    t = pd.Series(event_type, dtype=str)
+    groups = {
+        'Hurricanes and tropical storms': ['Hurricane (Typhoon)', 'Hurricane', 'Tropical Storm', 'Tropical Depression',
+                                           'Storm Surge/Tide'],
+        'Floods': ['Flood', 'Flash Flood', 'Heavy Rain', 'Coastal Flood', 'Lakeshore Flood', 'Debris Flow'],
+        'Wildfires': ['Wildfire'],
+        'Tornadoes': ['Tornado', 'Funnel Cloud', 'Waterspout'],
+        'Hail': ['Hail', 'Marine Hail'],
+        'Wind storms': ['Thunderstorm Wind', 'High Wind', 'Strong Wind', 'Marine Thunderstorm Wind', 'Marine High Wind'],
+        'Winter weather': ['Winter Storm', 'Winter Weather', 'Heavy Snow', 'Blizzard', 'Ice Storm', 'Frost/Freeze',
+                           'Extreme Cold/Wind Chill', 'Cold/Wind Chill', 'Lake-Effect Snow', 'Sleet'],
+    }
+    lookup = {name: g for g, names in groups.items() for name in names}
+    return t.map(lookup).fillna('Other').to_numpy()
+
+
 ABBREV = {
     'ALABAMA': 'AL', 'ALASKA': 'AK', 'ARIZONA': 'AZ', 'ARKANSAS': 'AR', 'CALIFORNIA': 'CA', 'COLORADO': 'CO',
     'CONNECTICUT': 'CT', 'DELAWARE': 'DE', 'FLORIDA': 'FL', 'GEORGIA': 'GA', 'HAWAII': 'HI', 'IDAHO': 'ID',
@@ -236,6 +254,43 @@ def q3_effect(minutes, checks):
 # Assumptions (Model Development I), shown in the app per model
 # status: 'holds', 'partly', 'fails'
 # ---------------------------------------------------------------------------
+QUESTIONS = {
+    'Q1 prediction': 'Q1 (prediction): what total recorded property damage should a state expect next month, '
+                     'forecast before the month starts? Unit: one state in one month.',
+    'Q2 inference': 'Q2 (inference): for future reported events, does a state\'s probability of recorded property '
+                    'damage differ from the national level, for the same event type and month? Unit: one event.',
+    'Q3 causal': 'Q3 (causal): do longer NWS tornado warning lead times reduce injuries and deaths? Unit: one tornado.',
+}
+
+# The model equation behind each set of assumptions (LaTeX).
+EQUATIONS = {
+    'State average (benchmark)': r'\hat y_{s,t} = \frac{1}{n_s}\sum_{u<t} y_{s,u}',
+    'Tweedie GLM (champion)': r'\log \mathrm{E}[Y_{s,t}] = \beta_0 + \alpha_s + \gamma_{m(t)} + '
+                              r'\boldsymbol\beta^\top \log(1+\mathbf h_{s,t}), \qquad \mathrm{Var}(Y_{s,t}) = \phi\,\mu_{s,t}^{\,p}',
+    'Gradient boosting (challenger)': r'\log \mathrm{E}[Y \mid \mathbf x] = F_B(\mathbf x) = \sum_{b=1}^{B} \nu\, f_b(\mathbf x)',
+    'k-nearest neighbours (challenger)': r'\hat y(\mathbf x) = \frac{1}{k}\sum_{i \in N_k(\mathbf x)} y_i',
+    'Logistic GEE (main model)': r'\operatorname{logit} P(D_i = 1) = \beta_0 + \theta_{s(i)} + \tau_{\mathrm{type}(i)} + '
+                                 r'\gamma_{\mathrm{month}(i)}, \qquad \textstyle\sum_s \theta_s = 0',
+    'Logistic mixed model (check)': r'\operatorname{logit} P(D_i = 1) = \beta_0 + u_{s(i)} + \tau_{\mathrm{type}(i)} + '
+                                    r'\gamma_{\mathrm{month}(i)} + \boldsymbol\lambda^\top \bar{\mathbf x}_{s(i)}, \qquad u_s \sim N(0, \sigma_u^2)',
+    'Naive comparison (benchmark)': r'\mathrm{E}[C_i \mid L_i = l] = \mu_l, \qquad RR_l = \mu_l / \mu_0',
+    'Poisson GLM with controls (champion)': r'\log \mathrm{E}[C_i] = \beta_0 + \sum_{l} \delta_l\, \mathbf 1[L_i = l] + '
+                                            r'\boldsymbol\beta^\top \mathbf x_i, \qquad RR_l = e^{\delta_l}',
+    'Double ML (challenger)': r'C_i = \theta D_i + g(\mathbf x_i) + \varepsilon_i, \quad D_i = m(\mathbf x_i) + v_i, \quad '
+                              r'\hat\theta = \frac{\sum_i \hat v_i (C_i - \hat\ell(\mathbf x_i))}{\sum_i \hat v_i^2}',
+}
+SYMBOLS = {
+    'Q1 prediction': 'y = recorded damage of state s in month t; m(t) = calendar month; h = history known before t '
+                     '(damage in the last 12 months, same month last year, events in the last 12 months); '
+                     'f_b = small trees, learning rate nu; N_k(x) = the k most similar past state-months.',
+    'Q2 inference': 'D = 1 if the event recorded positive property damage; theta_s = state effect (difference from the '
+                    'national level, log-odds); tau, gamma = event type and month; u_s = random state effect; '
+                    'x-bar_s = state means of the covariates (Mundlak).',
+    'Q3 causal': 'C = injuries + deaths of tornado i; L = lead-time group; D = lead time in minutes; x = controls '
+                 '(EF rating, path length and width, month, hour, forecast office); m, l = boosted predictions of D and C '
+                 'from x, fitted on other folds (cross-fitting).',
+}
+
 ASSUMPTIONS = {
     'Q1 prediction': {
         'State average (benchmark)': [
@@ -265,7 +320,13 @@ ASSUMPTIONS = {
             ('Additive on the logit scale', 'partly', 'The state effect is an average over its hazard mix.', None),
             ('Episodes are independent', 'partly', 'Storms on the same day may be related; SEs clustered by episode.', None),
             ('Many clusters', 'holds', 'About 38,000 episodes.', None),
-            ('Missing damage ignorable', 'fails', '22% of damage fields missing; up to 70% in some states.', None),
+            ('Missing damage ignorable', 'fails', '22% of damage fields missing; up to 70% in some states.', 'missing'),
+        ],
+        'Logistic mixed model (check)': [
+            ('State effects are normal', 'partly', 'Plausible for 50 states; outlying states are shrunk.', None),
+            ('State effect unrelated to the covariates', 'fails', 'The hazard mix differs by state (hurricanes in the Gulf); '
+             'the Mundlak terms (state means of the covariates) absorb this.', None),
+            ('Missing damage ignorable', 'fails', 'Same data as the GEE: blanks depend on state and event type.', 'missing'),
         ],
     },
     'Q3 causal': {

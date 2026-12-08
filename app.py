@@ -118,77 +118,109 @@ eda, assumptions, q1, q2, q3 = st.tabs(['Data (EDA)', 'Model assumptions', 'Q1 D
 # ---------------------------------------------------------------------------
 with eda:
     st.subheader('What is in the data?')
-    known = data[data.damage_musd.notna()]
+    st.markdown('The NOAA Storm Events Database, January 2021 to December 2025: the estimation years of the reports. '
+                'The 2026 data are kept out of this tab, as in Define and Develop. One row is one event, for example '
+                'one county hit by one hailstorm.')
+    e25 = ev[ev.YEAR <= 2025].assign(group=lambda d: core.catastrophe_group(d.EVENT_TYPE))
+    sm25 = core.models.state_month_table(e25, core.STATES, 2021, 2025)
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric('Reported events', f'{len(ev):,}')
-    k2.metric('Recorded property damage', f'USD {ev.damage_usd.sum() / 1e9:,.1f}bn')
-    k3.metric('Damage field left blank', f'{ev.damage_usd.isna().mean():.0%} of events')
-    k4.metric('State-months with no damage', f'{(known.damage_musd == 0).mean():.0%}')
-    st.caption('NOAA Storm Events details files, January 2021 to August 2026 (pinned releases, see fetch_data.py). '
-               'One row per event, for example one county hit by one hailstorm. 2026 covers January to August only.')
+    k1.metric('Reported events', f'{len(e25):,}')
+    k2.metric('Recorded property damage', f'USD {e25.damage_usd.sum() / 1e9:,.1f}bn')
+    k3.metric('Damage field left blank', f'{e25.damage_usd.isna().mean():.1%} of events')
+    k4.metric('State-months with no damage', f'{(sm25.damage_musd == 0).mean():.1%}')
+    st.caption('50 states, nominal USD. A state-month is one state in one calendar month (for example Florida, September 2022): '
+               'the unit of Q1. 50 states x 60 months = 3,000 state-months.')
 
-    by_state = ev.groupby('STATE').agg(damage=('damage_usd', 'sum'), events=('EVENT_ID', 'size')).reset_index()
+    by_state = e25.groupby('STATE').agg(damage=('damage_usd', 'sum'), events=('EVENT_ID', 'size')).reset_index()
     by_state['damage'] = (by_state.damage / 1e6).clip(lower=0.01)
     m1, m2 = st.columns(2)
     with m1:
         show(state_map(by_state, 'damage', alt.Scale(type='log', scheme='orangered'), 'USD m'),
-             'Where is the damage? Total recorded damage per state (log colour scale)', 380)
+             'Where is the damage? Total recorded damage per state', 380)
     with m2:
         show(state_map(by_state, 'events', alt.Scale(scheme='blues'), 'events', ',.0f'),
              'Where are the events? Number of reported events per state', 380)
 
-    by_year = ev.groupby('YEAR').agg(damage=('damage_usd', lambda s: s.sum() / 1e9), events=('EVENT_ID', 'size')).reset_index()
+    order = ['Hurricanes and tropical storms', 'Floods', 'Wildfires', 'Tornadoes', 'Hail', 'Wind storms', 'Winter weather', 'Other']
+    palette = ['#7b3294', '#2c7bb6', '#e66101', '#d7191c', '#80cdc1', '#fdb863', '#b2abd2', '#bababa']
+    by_year = e25.groupby(['YEAR', 'group']).agg(damage=('damage_usd', lambda s: s.sum() / 1e9), events=('EVENT_ID', 'size')).reset_index()
+    colour = alt.Color('group:N', title='Catastrophe', sort=order, scale=alt.Scale(domain=order, range=palette),
+                       legend=alt.Legend(labelLimit=260))
     y1, y2 = st.columns(2)
     with y1:
-        show(alt.Chart(by_year).mark_bar(color=RED).encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
-             y=alt.Y('damage:Q', title='USD bn'), tooltip=['YEAR', alt.Tooltip('damage:Q', format='.1f')]),
-             'Damage per year: a few hurricanes make the big years (2026: Jan-Aug)')
+        show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
+             y=alt.Y('damage:Q', title='USD bn'), color=colour, order=alt.Order('group:N'),
+             tooltip=['YEAR', 'group', alt.Tooltip('damage:Q', format='.2f', title='USD bn')]),
+             'Damage per year by type of catastrophe', 320)
     with y2:
-        show(alt.Chart(by_year).mark_bar(color=BLUE).encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
-             y=alt.Y('events:Q', title='events'), tooltip=['YEAR', 'events']),
-             'Events per year: much steadier than damage (2026: Jan-Aug)')
+        show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=alt.Axis(labelAngle=0)),
+             y=alt.Y('events:Q', title='events'), color=colour, order=alt.Order('group:N'),
+             tooltip=['YEAR', 'group', 'events']), 'Events per year by type of catastrophe', 320)
 
-    by_month = ev[ev.YEAR <= 2025].groupby('MONTH').agg(damage=('damage_usd', lambda s: s.sum() / 1e9),
-                                                        events=('EVENT_ID', 'size')).reset_index()
+    by_month = e25.groupby(['MONTH', 'group']).agg(damage=('damage_usd', lambda s: s.sum() / 1e9),
+                                                   events=('EVENT_ID', 'size')).reset_index()
     by_month['month'] = by_month.MONTH.map(lambda m: MONTHS[m - 1])
     s1, s2 = st.columns(2)
     with s1:
-        show(alt.Chart(by_month).mark_bar(color=BLUE).encode(x=alt.X('month:N', sort=MONTHS, title=None, axis=alt.Axis(labelAngle=0)),
-             y=alt.Y('events:Q', title='events')), 'Events by calendar month, 2021-2025: spring and summer storms')
+        show(alt.Chart(by_month).mark_bar().encode(x=alt.X('month:N', sort=MONTHS, title=None, axis=alt.Axis(labelAngle=0)),
+             y=alt.Y('events:Q', title='events'), color=colour, tooltip=['month', 'group', 'events']),
+             'Events by calendar month', 320)
     with s2:
-        show(alt.Chart(by_month).mark_bar(color=RED).encode(x=alt.X('month:N', sort=MONTHS, title=None, axis=alt.Axis(labelAngle=0)),
-             y=alt.Y('damage:Q', title='USD bn')), 'Damage by calendar month, 2021-2025: the hurricane season stands out')
+        show(alt.Chart(by_month).mark_bar().encode(x=alt.X('month:N', sort=MONTHS, title=None, axis=alt.Axis(labelAngle=0)),
+             y=alt.Y('damage:Q', title='USD bn'), color=colour,
+             tooltip=['month', 'group', alt.Tooltip('damage:Q', format='.2f', title='USD bn')]),
+             'Damage by calendar month', 320)
 
-    types = ev.groupby('EVENT_TYPE').agg(damage=('damage_usd', lambda s: s.sum() / 1e9), events=('EVENT_ID', 'size')).reset_index()
+    types = e25.groupby('EVENT_TYPE').agg(damage=('damage_usd', lambda s: s.sum() / 1e9), events=('EVENT_ID', 'size'),
+                                          blank=('damage_usd', lambda s: s.isna().mean())).reset_index()
     t1, t2 = st.columns(2)
     with t1:
         show(alt.Chart(types.nlargest(12, 'damage')).mark_bar(color=RED).encode(
              y=alt.Y('EVENT_TYPE:N', sort='-x', title=None, axis=alt.Axis(labelLimit=220)), x=alt.X('damage:Q', title='USD bn'),
-             tooltip=['EVENT_TYPE', alt.Tooltip('damage:Q', format='.2f')]), 'Which hazards cause the damage? (top 12)', 340)
+             tooltip=['EVENT_TYPE', alt.Tooltip('damage:Q', format='.2f')]), 'Which catastrophes cause the most damage? (top 12)', 340)
     with t2:
         show(alt.Chart(types.nlargest(12, 'events')).mark_bar(color=BLUE).encode(
              y=alt.Y('EVENT_TYPE:N', sort='-x', title=None, axis=alt.Axis(labelLimit=220)), x=alt.X('events:Q', title='events'),
-             tooltip=['EVENT_TYPE', 'events']), 'Which hazards are most frequent? (top 12)', 340)
+             tooltip=['EVENT_TYPE', 'events']), 'Which catastrophes are most frequent? (top 12)', 340)
 
     h1, h2 = st.columns(2)
-    positive = known[known.damage_musd > 0].assign(log10=lambda d: np.log10(d.damage_musd * 1e6))
+    positive = sm25[sm25.damage_musd > 0].assign(log10=lambda d: np.log10(d.damage_musd * 1e6))
     with h1:
         show(alt.Chart(positive).mark_bar(color=GREY).encode(
-             x=alt.X('log10:Q', bin=alt.Bin(step=0.5), title='Damage per state-month, USD (log10: 3 = 1,000, 6 = 1m, 9 = 1bn)'),
+             x=alt.X('log10:Q', bin=alt.Bin(step=0.5), title='Damage in one state-month, USD (log10: 3 = 1,000, 6 = 1m, 9 = 1bn)'),
              y=alt.Y('count():Q', title='state-months')),
-             'How big is a state-month? Positive months only, log scale',
-             note=f'Not shown: {(known.damage_musd == 0).sum():,} state-months with exactly zero damage. Zeros plus a very long '
-                  'tail are why the models use a Tweedie or Poisson loss and not ordinary least squares.')
+             'How much damage does one state record in one month?', 320,
+             note=f'Each bar counts state-months (one state in one month). Not shown: {(sm25.damage_musd == 0).sum():,} '
+                  'state-months with no recorded damage. Zeros plus a very long tail are why Q1 uses a Tweedie or '
+                  'Poisson loss and not ordinary least squares.')
     rec = core.state_recording(ev)
     with h2:
         show(state_map(rec, 'missing_share', alt.Scale(scheme='purples', domain=[0, 1]), 'blank', '.0%'),
-             'How often is the damage field left blank? Share of events per state, 2021-2025', 340,
-             note='Blank is not zero: these events are left out of damage totals, and states differ a lot.')
+             'How often is the damage field left blank? Share of events per state', 320)
+
+    st.markdown('#### Missing damage: what kind of missing is it?')
+    b1, b2 = st.columns(2)
+    with b1:
+        show(alt.Chart(types[types.events >= 3000]).mark_bar(color='#756bb1').encode(
+             y=alt.Y('EVENT_TYPE:N', sort='-x', title=None, axis=alt.Axis(labelLimit=220)),
+             x=alt.X('blank:Q', title='share of events with the damage field blank', axis=alt.Axis(format='%')),
+             tooltip=['EVENT_TYPE', alt.Tooltip('blank:Q', format='.1%'), 'events']),
+             'Blank damage by catastrophe (types with 3,000+ events)', 360)
+    with b2:
+        st.markdown('**Not missing completely at random (MCAR).** The share of blanks depends on the state (0% in Louisiana, '
+                    '70% in Maine) and on the type of catastrophe (0% for floods, 38% for strong wind), and it is 2.4 times '
+                    'lower when people were hurt (9.4% vs 22.3%). So blanks are more common for minor events and depend on '
+                    'how each forecast office records damage.')
+        st.markdown('**How the reports deal with it.** Blank damage is never imputed. Q1 forecasts *recorded* damage: a blank '
+                    'adds nothing to a state-month total. Q2 uses only events with a recorded value and compares states for '
+                    'the same event type and month, which is valid if the blanks are random within those groups (MAR); if '
+                    'small damages are left blank more often (MNAR), the state effects partly measure recording practice. '
+                    'Q3 does not use damage.')
 
 # ---------------------------------------------------------------------------
 def chart_for(key):
-    """Visual check behind an assumption: (chart, title) or None."""
-    known = data[data.damage_musd.notna()]
+    """Visual check behind an assumption: (chart, title) or None. Uses 2022-2025, as Model Development I."""
+    known = data[data.damage_musd.notna() & (data.YEAR <= 2025)]
     if key == 'season':
         d = known[known.STATE.isin(['FLORIDA', 'KANSAS', 'TEXAS'])].groupby(['STATE', 'MONTH']).damage_musd.mean().reset_index()
         d['month'] = d.MONTH.map(lambda m: MONTHS[m - 1])
@@ -210,6 +242,9 @@ def chart_for(key):
             x=alt.X('mean:Q', scale=alt.Scale(type='log'), title='Mean per state (log)'),
             y=alt.Y('var:Q', scale=alt.Scale(type='log'), title='Variance per state (log)'), tooltip='STATE'), \
             f'Slope {slope:.2f}: a Tweedie power between 1 and 2 needs a slope between 1 and 2'
+    if key == 'missing':
+        return state_map(core.state_recording(ev), 'missing_share', alt.Scale(scheme='purples', domain=[0, 1]), 'blank', '.0%'), \
+            'Share of events with the damage field blank, per state: far from random'
     t = tornadoes()
     if t is None:
         return None
@@ -231,14 +266,22 @@ def chart_for(key):
 
 
 with assumptions:
-    st.subheader('What does each model assume, and does it hold?')
-    st.markdown('Every model rests on assumptions. Each one is checked against the data: '
+    st.subheader('Model assumptions: what does each model assume, and does it hold?')
+    st.markdown('This tab is only about **assumptions**. Every model is a simplification of reality, and it can only be '
+                'trusted where its assumptions are close to true. For each question below, each candidate model is shown '
+                'with its equation, then every assumption is checked against the data: '
                 '🟢 holds, 🟡 partly, 🔴 does not hold, with the evidence and, where possible, a chart.')
-    question = st.radio('Question', list(core.ASSUMPTIONS), horizontal=True)
+    st.markdown('**The three questions**')
+    for text in core.QUESTIONS.values():
+        st.markdown(f'- {text}')
+    question = st.radio('Show the models of', list(core.ASSUMPTIONS), horizontal=True)
+    st.info(core.QUESTIONS[question])
+    st.caption('Symbols: ' + core.SYMBOLS[question])
     for model_name, rows in core.ASSUMPTIONS[question].items():
         with st.expander(model_name):
+            st.latex(core.EQUATIONS[model_name])
             for text, status, evidence, key in rows:
-                st.markdown(f'**{text}** — {STATUS[status]}  \n{evidence}')
+                st.markdown(f'**Assumption: {text}** — {STATUS[status]}  \n{evidence}')
                 found = chart_for(key) if key else None
                 if found is not None:
                     show(found[0], found[1], 260)
@@ -312,7 +355,14 @@ with q1:
         'Every combination in a grid was tried (grid search).\n'
         '- **How settings are compared:** time-ordered cross-validation. Each quarter of 2023 and 2024 (8 folds) is forecast by a model '
         'fitted only on the months before it, and scored with the Tweedie deviance (power 1.5): lower is better.\n'
+        '- **No leakage:** every step that learns from data (one-hot encoding, log and standardisation of the history '
+        'inputs) sits inside one scikit-learn pipeline and is refitted on the training part of every fold. The inputs were '
+        'fixed in advance, so there is no data-driven variable selection, and nothing is imputed. 2025 and 2026 were not '
+        'used for training or tuning.\n'
         '- **Then:** the best setting is frozen and the model is refitted on all months before each forecast month.')
+    with st.expander('The 8 validation folds (saved in outputs/develop/cv_folds.csv)'):
+        st.dataframe(pd.read_csv(core.ROOT / 'outputs/develop/cv_folds.csv'), hide_index=True)
+        st.caption('Every validation quarter starts after the last training month: the model never sees the months it is scored on.')
     summary = pd.read_csv(core.ROOT / 'outputs/develop/tuning_summary.csv')
     summary['chosen settings'] = summary.params.map(lambda p: ', '.join(f'{k} = {v:.3g}' if isinstance(v, float) else f'{k} = {v}'
                                                                        for k, v in json.loads(p).items()) or 'nothing to tune')
