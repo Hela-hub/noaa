@@ -179,10 +179,10 @@ with eda:
              y=alt.Y('damage:Q', title='USD bn'), color=colour, order=alt.Order('group:N'),
              tooltip=['YEAR', 'group', alt.Tooltip('damage:Q', format='.2f', title='USD bn')]),
              'Damage per year by type of catastrophe', 320,
-             note='Why does damage drop in 2025, the test year? Hurricanes: USD 16.0bn in 2022, 8.1bn in 2024 '
-                  'and none in 2025. Without hurricanes, 2025 (USD 4.6bn) is close to 2022 (4.7bn) but below 2023 '
-                  '(12.5bn, with the Maui wildfire) and 2024 (7.7bn). It is not a reporting lag: the August and '
-                  'November 2026 NOAA releases give the same 2025 total. 2021 is only used to build the '
+             note='Why does damage drop in 2025, the test year? Hurricanes and tropical storms: USD 16.0bn in 2022, 8.1bn in 2024 '
+                  'and none in 2025. Without them, 2025 (USD 4.6bn) is close to 2022 (4.7bn) but below 2023 '
+                  '(12.5bn, with the Maui wildfire) and 2024 (7.7bn). It is not a reporting lag: the November 2026 NOAA release '
+                  'adds only 1.6% events and 3% damage to the August release of 2025. 2021 is only used to build the '
                   'history inputs of 2022; 2026 is kept out.')
     with y2:
         show(alt.Chart(by_year).mark_bar().encode(x=alt.X('YEAR:O', title=None, axis=YEAR_AXIS),
@@ -243,9 +243,9 @@ with eda:
              tooltip=['EVENT_TYPE', alt.Tooltip('blank:Q', format='.1%'), 'events']),
              'Blank damage by catastrophe (types with 3,000+ events)', 360)
     with b2:
-        st.markdown('**Not missing completely at random (MCAR).** The share of blanks depends on the state (0% in Louisiana, '
+        st.markdown('**Not missing completely at random (MCAR).** The share of blanks depends on the state (0.2% in Louisiana, '
                     '70% in Maine) and on the type of catastrophe (0% for floods, 38% for strong wind), and it is 2.4 times '
-                    'lower when people were hurt (9.4% vs 22.3%). So blanks are more common for minor events and depend on '
+                    'lower when people were hurt (9.4% vs 22.3% across all records, territories included). So blanks are more common for minor events and depend on '
                     'how each forecast office records damage.')
         st.markdown('**How the reports deal with it.** Blank damage is never imputed. Q1 forecasts *recorded* damage: a blank '
                     'adds nothing to a state-month total. Q2 uses only events with a recorded value and compares states for '
