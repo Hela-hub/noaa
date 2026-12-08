@@ -28,6 +28,20 @@ LAST_DATA = (2026, 8)          # NOAA release of 19 Nov 2026 covers January-Augu
 FIRST_FORECAST = (2023, 1)     # at least one full year of training rows before a forecast
 LEVEL = 0.80                   # interval level
 
+# State FIPS codes: the ids of the state shapes in static/us-10m.json (US Census).
+FIPS = {
+    'ALABAMA': 1, 'ALASKA': 2, 'ARIZONA': 4, 'ARKANSAS': 5, 'CALIFORNIA': 6, 'COLORADO': 8,
+    'CONNECTICUT': 9, 'DELAWARE': 10, 'FLORIDA': 12, 'GEORGIA': 13, 'HAWAII': 15, 'IDAHO': 16,
+    'ILLINOIS': 17, 'INDIANA': 18, 'IOWA': 19, 'KANSAS': 20, 'KENTUCKY': 21, 'LOUISIANA': 22,
+    'MAINE': 23, 'MARYLAND': 24, 'MASSACHUSETTS': 25, 'MICHIGAN': 26, 'MINNESOTA': 27,
+    'MISSISSIPPI': 28, 'MISSOURI': 29, 'MONTANA': 30, 'NEBRASKA': 31, 'NEVADA': 32,
+    'NEW HAMPSHIRE': 33, 'NEW JERSEY': 34, 'NEW MEXICO': 35, 'NEW YORK': 36, 'NORTH CAROLINA': 37,
+    'NORTH DAKOTA': 38, 'OHIO': 39, 'OKLAHOMA': 40, 'OREGON': 41, 'PENNSYLVANIA': 42,
+    'RHODE ISLAND': 44, 'SOUTH CAROLINA': 45, 'SOUTH DAKOTA': 46, 'TENNESSEE': 47, 'TEXAS': 48,
+    'UTAH': 49, 'VERMONT': 50, 'VIRGINIA': 51, 'WASHINGTON': 53, 'WEST VIRGINIA': 54,
+    'WISCONSIN': 55, 'WYOMING': 56,
+}
+
 MODEL_LABELS = {
     'baseline_state_mean': 'State average (benchmark, best in the backtest)',
     'glm_tweedie': 'Tweedie GLM (champion in Develop, failed Assurance)',
@@ -120,6 +134,16 @@ def forecast(table, state, year, month, model='baseline_state_mean', fitted=None
             'inputs': row[models.Q1_HISTORY].iloc[0].to_dict()}
 
 
+def forecast_all_states(table, year, month, model, fitted=None):
+    """Forecast for every state in one month (for the map), same fit as forecast()."""
+    check_request(table, 'FLORIDA', year, month, model)
+    rows = table[(table.YEAR == year) & (table.MONTH == month)].copy()
+    fitted = fitted or fit_for(table, year, month, model)
+    rows['forecast_musd'] = fitted.predict(rows)
+    rows['id'] = rows.STATE.map(FIPS)
+    return rows[['STATE', 'id', 'forecast_musd', 'damage_musd', 'hist_12m']].reset_index(drop=True)
+
+
 # ---------------------------------------------------------------------------
 # Q2 and Q3 (saved results)
 # ---------------------------------------------------------------------------
@@ -132,6 +156,26 @@ def q3_estimates():
     est = json.loads(Q3_ESTIMATES.read_text())
     checks = json.loads(Q3_CHECKS.read_text()) if Q3_CHECKS.exists() else {}
     return est, checks
+
+
+def load_tornadoes(folder='data'):
+    """Tornadoes with lead time (data/tornado_leadtime.csv) plus their start
+    coordinates from the NOAA files, for the map. None if the file is missing."""
+    path = Path(folder) / 'tornado_leadtime.csv'
+    if not path.exists():
+        return None
+    t = pd.read_csv(path)
+    t['LEAD_TIME_BIN'] = models.lead_time_bin(t.lead_time_min)
+    coords = []
+    for f in sorted(Path(folder).glob('StormEvents_details*.csv')):
+        d = pd.read_csv(f, usecols=['EVENT_ID', 'EVENT_TYPE', 'BEGIN_LAT', 'BEGIN_LON'], low_memory=False)
+        coords.append(d[d.EVENT_TYPE == 'Tornado'].drop(columns='EVENT_TYPE'))
+    if coords:
+        t = t.merge(pd.concat(coords).drop_duplicates('EVENT_ID'), on='EVENT_ID', how='left')
+    ef = t.TOR_F_SCALE.fillna('')
+    t['EF_GROUP'] = np.select([ef.isin(['EF0', 'EF1']), ef == 'EF2', ef.isin(['EF3', 'EF4', 'EF5'])],
+                              ['EF0-1 (weak)', 'EF2 (strong)', 'EF3+ (violent)'], 'not rated')
+    return t
 
 
 def q3_effect(minutes, checks):
